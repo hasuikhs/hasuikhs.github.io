@@ -3,16 +3,11 @@ import { Link, Navigate, useParams } from 'react-router-dom';
 import BackToTop from '../components/BackToTop';
 import SiteFooter from '../components/SiteFooter';
 import SiteHeader from '../components/SiteHeader';
-import { SITE } from '../data/apps';
-import PAGE_META from '../data/pageMeta.json';
+import { SITE, appOf } from '../data/apps';
 import useDocumentTitle from '../hooks/useDocumentTitle';
-import { LEGAL_APP, LEGAL_DOC_KEYS, LEGAL_LABELS, fill, formatDate, legalContent, legalDoc } from '../lib/legal';
-import type { LegalDoc, LegalDocKey, LegalVersion } from '../lib/legal';
+import { LEGAL_LABELS, fill, formatDate, legalApp, legalContent, legalDoc, legalDocKeys, pageTitleOf } from '../lib/legal';
+import type { LegalAppKey, LegalDoc, LegalDocKey, LegalVersion } from '../lib/legal';
 import NotFound from './NotFound';
-
-// The served HTML of each route has its own title (pageMeta.json); the page sets the same one.
-const titleOf = (path: string) =>
-  Object.values(PAGE_META).find((page) => 'path' in page && page.path === path)?.title;
 
 type LegalPageProps = {
   doc: LegalDoc;
@@ -24,16 +19,20 @@ type LegalPageProps = {
 // One version of a document. The version links switch by route; this component (and so the link with focus
 // on it) stays mounted across the switch, and the notice slot (a status region, there on every version) reads
 // out that an earlier one is showing.
+// The page keeps the site's own look on every app (나날's palette belongs to its intro page alone, App PageGuard).
 function LegalPage({ doc, version, title, html }: LegalPageProps) {
-  useDocumentTitle(titleOf(version.path) ?? `${LEGAL_APP.name} ${doc.name}`);
+  const app = legalApp(doc.app);
+  // The served HTML of each route has its own title (pageMeta.json); the page sets the same one.
+  useDocumentTitle(pageTitleOf(version.path) ?? `${app.name} ${doc.name}`);
   const [ current ] = doc.versions;
-  const others = LEGAL_DOC_KEYS.filter((key) => key !== doc.key).map(legalDoc);
+  // The app's other documents only (나날 has its privacy policy alone, so it links to none).
+  const others = legalDocKeys(doc.app).filter((key) => key !== doc.key).map((key) => legalDoc(doc.app, key));
 
   return (
     <>
       <a className="skip-link" href="#main">{ SITE.skipLink }</a>
       <SiteHeader
-        back={ { to: LEGAL_APP.path, label: LEGAL_APP.backLabel } }
+        back={ { to: app.path, label: app.backLabel } }
         entrance={ false }
         className="site-header--text"
       />
@@ -76,27 +75,29 @@ function LegalPage({ doc, version, title, html }: LegalPageProps) {
           <div className="legal-doc__body" dangerouslySetInnerHTML={ { __html: html } } />
         </article>
       </main>
-      <SiteFooter />
+      { /* The footer lists this app's documents, not another app's. */ }
+      <SiteFooter app={ appOf(app.key) } />
       <BackToTop />
     </>
   );
 }
 
 type LegalProps = {
+  app: LegalAppKey;
   doc: LegalDocKey;
 };
 
 // /yeoun/terms/ is the version in force, /yeoun/terms/2026-11-10/ an earlier one. The newest version's own date
 // goes to the plain path; a date that is not a version is not found.
-function Legal({ doc: key }: LegalProps) {
+function Legal({ app: appKey, doc: key }: LegalProps) {
   const { version: date } = useParams();
-  const doc = legalDoc(key);
+  const doc = legalDoc(appKey, key);
   const [ current ] = doc.versions;
   if (date === current.date) {
     return <Navigate to={ current.path } replace />;
   }
   const version = date === undefined ? current : doc.versions.find((candidate) => candidate.date === date);
-  const content = version && legalContent(key, version.date);
+  const content = version && legalContent(appKey, key, version.date);
   if (!version || !content) {
     return <NotFound />;
   }

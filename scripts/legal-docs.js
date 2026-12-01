@@ -1,9 +1,10 @@
-// The Yeoun legal documents (src/content/legal), rendered once at build time. `yarn legal` (also run before
+// The apps' legal documents (src/content/legal), rendered once at build time. `yarn legal` (also run before
 // `yarn start` and `yarn build`) writes documents.json, which the page shows (src/pages/Legal.tsx); copy-routes.js
 // also writes the same document into each route's served HTML, so it reads without JavaScript.
-// legal.json lists the versions, newest (in force) first; each one is the dated .md file next to it, unchanged.
-// It also names the account deletion guide (account-deletion.md): the site's own page, not a dated document, written
-// to account-deletion.json and served the same way.
+// legal.json lists each app's documents and their versions, newest (in force) first; each version is the dated .md
+// file in the app's folder (`<app>/<document>/<date>.md`), unchanged. An app may also name an account deletion
+// guide (`<app>/account-deletion.md`): the site's own page, not a dated document, written to account-deletion.json
+// and served the same way.
 const fs = require('fs');
 const path = require('path');
 
@@ -94,28 +95,33 @@ function renderDocument(source, date) {
   return { title: joinDots(title.text), blocks: renderBlocks(rest, { text: joinDots }) };
 }
 
-// { terms: { '2026-11-20': { title, blocks }, ... }, privacy: { ... } } from the .md files legal.json lists.
+// { yeoun: { terms: { '2026-11-20': { title, blocks }, ... }, privacy: { ... } }, nanal: { ... } } from the .md
+// files legal.json lists, each app's under its own folder.
 /**
  * @param {string} [dir]
- * @param {{ documents: Record<string, { versions: string[] }> }} [legal]
+ * @param {{ apps: Record<string, { documents: Record<string, { versions: string[] }> }> }} [legal]
  */
 function buildDocuments(dir = CONTENT_DIR, legal = LEGAL) {
   const documents = {};
-  Object.entries(legal.documents).forEach(([ key, doc ]) => {
-    checkVersions(key, doc.versions);
-    const files = fs.readdirSync(path.join(dir, key)).filter((file) => file.endsWith('.md')).sort();
-    const listed = doc.versions.map((date) => `${date}.md`).sort();
-    if (files.join() !== listed.join()) {
-      throw new Error(`legal: ${key}/ holds ${files.join(', ')} but legal.json lists ${listed.join(', ')}`);
-    }
-    documents[key] = {};
-    doc.versions.forEach((date) => {
-      const file = path.join(dir, key, `${date}.md`);
-      try {
-        documents[key][date] = renderDocument(fs.readFileSync(file, 'utf8'), date);
-      } catch (error) {
-        throw new Error(`${key}/${date}.md: ${error.message}`);
+  Object.entries(legal.apps).forEach(([ appKey, app ]) => {
+    documents[appKey] = {};
+    Object.entries(app.documents).forEach(([ key, doc ]) => {
+      const folder = `${appKey}/${key}`;
+      checkVersions(folder, doc.versions);
+      const files = fs.readdirSync(path.join(dir, appKey, key)).filter((file) => file.endsWith('.md')).sort();
+      const listed = doc.versions.map((date) => `${date}.md`).sort();
+      if (files.join() !== listed.join()) {
+        throw new Error(`legal: ${folder}/ holds ${files.join(', ')} but legal.json lists ${listed.join(', ')}`);
       }
+      documents[appKey][key] = {};
+      doc.versions.forEach((date) => {
+        const file = path.join(dir, appKey, key, `${date}.md`);
+        try {
+          documents[appKey][key][date] = renderDocument(fs.readFileSync(file, 'utf8'), date);
+        } catch (error) {
+          throw new Error(`${folder}/${date}.md: ${error.message}`);
+        }
+      });
     });
   });
   return documents;
@@ -127,17 +133,25 @@ function renderGuide(source) {
   return { title: joinDots(title.text), blocks: renderBlocks(rest, { text: joinDots }) };
 }
 
+// { yeoun: { title, blocks } }: the guide of each app that has one, read from the app's folder.
 /**
  * @param {string} [dir]
- * @param {{ accountDeletion: { source: string } }} [legal]
+ * @param {{ apps: Record<string, { accountDeletion?: { source: string } }> }} [legal]
  */
 function buildAccountDeletion(dir = CONTENT_DIR, legal = LEGAL) {
-  const { source } = legal.accountDeletion;
-  try {
-    return renderGuide(fs.readFileSync(path.join(dir, source), 'utf8'));
-  } catch (error) {
-    throw new Error(`${source}: ${error.message}`);
-  }
+  const guides = {};
+  Object.entries(legal.apps).forEach(([ appKey, app ]) => {
+    if (!app.accountDeletion) {
+      return;
+    }
+    const source = `${appKey}/${app.accountDeletion.source}`;
+    try {
+      guides[appKey] = renderGuide(fs.readFileSync(path.join(dir, source), 'utf8'));
+    } catch (error) {
+      throw new Error(`${source}: ${error.message}`);
+    }
+  });
+  return guides;
 }
 
 const serialize = (documents) => `${JSON.stringify(documents, null, 2)}\n`;
@@ -159,10 +173,11 @@ function writeDocuments(output = OUTPUT, guideOutput = ACCOUNT_DELETION_OUTPUT) 
 const readDocuments = () => JSON.parse(fs.readFileSync(OUTPUT, 'utf8'));
 const readAccountDeletion = () => JSON.parse(fs.readFileSync(ACCOUNT_DELETION_OUTPUT, 'utf8'));
 
-// Every route a document is served at, newest version first.
+// Every route a document is served at: app by app, document by document, newest version first.
 const legalRoutes = (legal = LEGAL) =>
-  Object.entries(legal.documents).flatMap(([ key, doc ]) =>
-    doc.versions.map((date, i) => ({ key, date, current: i === 0, path: versionPath(doc, date) })));
+  Object.entries(legal.apps).flatMap(([ app, { documents } ]) =>
+    Object.entries(documents).flatMap(([ key, doc ]) =>
+      doc.versions.map((date, i) => ({ app, key, date, current: i === 0, path: versionPath(doc, date) }))));
 
 // The header's back arrow (components/SiteHeader).
 const ARROW =
@@ -178,17 +193,17 @@ const headerMarkup = (app) => [
 ].join('');
 
 // The account deletion guide, with the same markup as src/pages/AccountDeletion.tsx: the title, a link to the
-// privacy policy it restates, and the guide. No versions and no notice: it is not a dated document.
-function accountDeletionMarkup(guide, legal) {
-  const { privacy } = legal.documents;
+// app's privacy policy it restates, and the guide. No versions and no notice: it is not a dated document.
+function accountDeletionMarkup(app, guide, labels) {
+  const { privacy } = app.documents;
   return [
     '<div class="app">',
-    headerMarkup(legal.app),
+    headerMarkup(app),
     '<main id="main" class="container legal">',
     '<article class="legal-doc legal-doc--guide">',
     `<h1 class="legal-doc__title">${escapeText(guide.title)}</h1>`,
     '<div class="legal-doc__tools">',
-    link(privacy.path, fill(legal.labels.toOther, { name: privacy.name }), ' class="legal-doc__other"'),
+    link(privacy.path, fill(labels.toOther, { name: privacy.name }), ' class="legal-doc__other"'),
     '</div>',
     `<div class="legal-doc__body">${guide.blocks.join('')}</div>`,
     '</article>',
@@ -199,19 +214,22 @@ function accountDeletionMarkup(guide, legal) {
 
 // What a route's served HTML holds in #root before the script runs: the page's header, notice and document,
 // with the same markup as src/pages/Legal.tsx (React replaces it on start, and nothing under the header moves:
-// src/pages/Legal.test.tsx compares the two); for the account deletion guide, its page (accountDeletionMarkup).
+// src/pages/Legal.test.tsx compares the two); for an account deletion guide, its page (accountDeletionMarkup).
 // '' for any other path.
-function staticMarkup(sitePath, documents = readDocuments(), legal = LEGAL, guide = undefined) {
-  if (legal.accountDeletion && sitePath === legal.accountDeletion.path) {
-    return accountDeletionMarkup(guide || readAccountDeletion(), legal);
+function staticMarkup(sitePath, documents = readDocuments(), legal = LEGAL, guides = undefined) {
+  const { labels } = legal;
+  const guided = Object.entries(legal.apps).find(([ , app ]) => app.accountDeletion && app.accountDeletion.path === sitePath);
+  if (guided) {
+    const [ appKey, app ] = guided;
+    return accountDeletionMarkup(app, (guides || readAccountDeletion())[appKey], labels);
   }
   const route = legalRoutes(legal).find((candidate) => candidate.path === sitePath);
   if (!route) {
     return '';
   }
-  const { app, labels } = legal;
-  const doc = legal.documents[route.key];
-  const content = documents[route.key][route.date];
+  const app = legal.apps[route.app];
+  const doc = app.documents[route.key];
+  const content = documents[route.app][route.key][route.date];
   const notice = route.current ? '' : [
     '<p class="legal-notice">',
     `<strong>${escapeText(labels.previous)}</strong> `,
@@ -223,7 +241,8 @@ function staticMarkup(sitePath, documents = readDocuments(), legal = LEGAL, guid
     const href = versionPath(doc, date);
     return link(href, versionLabel(labels, doc, date), href === route.path ? ' aria-current="page"' : '');
   }).join('');
-  const others = Object.entries(legal.documents)
+  // The app's other documents only: one app's policy never links to another app's terms.
+  const others = Object.entries(app.documents)
     .filter(([ key ]) => key !== route.key)
     .map(([ , other ]) => link(other.path, fill(labels.toOther, { name: other.name }), ' class="legal-doc__other"'));
   return [

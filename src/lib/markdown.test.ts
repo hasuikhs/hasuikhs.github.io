@@ -3,9 +3,11 @@ import path from 'path';
 
 // Aliased: the testing-library lint rules take any `render*` call for a component render.
 import { parse, renderMarkdown as markdownHtml } from '../../scripts/markdown';
+import { allLegalDocs } from './legal';
 
 const CONTENT = path.join(__dirname, '..', 'content', 'legal');
-const FILES = [ 'terms/2026-11-20.md', 'terms/2026-11-10.md', 'privacy/2026-11-20.md', 'privacy/2026-11-10.md' ];
+// Every version of every app's documents ('yeoun/terms/2026-11-20.md', ..., 'nanal/privacy/2026-12-01.md').
+const FILES = allLegalDocs().flatMap((doc) => doc.versions.map((version) => `${doc.app}/${doc.key}/${version.date}.md`));
 const read = (file: string) => readFileSync(path.join(CONTENT, file), 'utf8');
 
 // The rendered blocks as a DOM, to count and read them the way a browser does.
@@ -28,6 +30,16 @@ const plainParts = (line: string) => {
   }
   return [ line.replace(/^#{1,6} /, '').replace(/^ *(?:-|\d+\.) /, '').replace(/\*\*/g, '') ];
 };
+
+test('covers Yeoun\'s two documents in two versions each and 나날\'s privacy policy', () => {
+  expect(FILES).toEqual([
+    'yeoun/terms/2026-11-20.md',
+    'yeoun/terms/2026-11-10.md',
+    'yeoun/privacy/2026-11-20.md',
+    'yeoun/privacy/2026-11-10.md',
+    'nanal/privacy/2026-12-01.md',
+  ]);
+});
 
 describe.each(FILES)('%s', (file) => {
   const source = read(file);
@@ -90,14 +102,14 @@ describe.each(FILES)('%s', (file) => {
 
 describe('the nested list and the table', () => {
   test("the terms' list under 제10조 제1항 is nested in that item", () => {
-    const root = dom(markdownHtml(read('terms/2026-11-20.md')));
+    const root = dom(markdownHtml(read('yeoun/terms/2026-11-20.md')));
     const nested = root.querySelector('ol > li > ul');
     expect(nested?.parentElement?.firstChild?.textContent).toBe('이용자는 다음 행위를 해서는 안 됩니다.');
     expect(nested?.querySelectorAll('li')).toHaveLength(4);
   });
 
   test("the privacy policy's table has column headers, a row header per row and labelled cells", () => {
-    const root = dom(markdownHtml(read('privacy/2026-11-20.md')));
+    const root = dom(markdownHtml(read('yeoun/privacy/2026-11-20.md')));
     const table = root.querySelector('.legal-doc__table > table');
     expect(table).not.toBeNull();
     const heads = Array.from(table?.querySelectorAll('thead th') ?? []);

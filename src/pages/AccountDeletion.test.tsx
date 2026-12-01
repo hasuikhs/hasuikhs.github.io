@@ -4,10 +4,15 @@ import { MemoryRouter, useLocation } from 'react-router-dom';
 
 import App from '../App';
 import PAGE_META from '../data/pageMeta.json';
-import { ACCOUNT_DELETION, accountDeletionContent, legalContent, legalDoc } from '../lib/legal';
+import { accountDeletion, accountDeletionContent as guideOf, legalContent as anyContent, legalDoc as anyDoc } from '../lib/legal';
+import type { LegalDocKey } from '../lib/legal';
 import { staticMarkup } from '../../scripts/legal-docs';
 
-// The page Google Play links to for deleting a Yeoun account without the app (src/content/legal/account-deletion.md).
+// The page Google Play links to for deleting a Yeoun account without the app (src/content/legal/yeoun/account-deletion.md).
+const ACCOUNT_DELETION = accountDeletion('yeoun') as NonNullable<ReturnType<typeof accountDeletion>>;
+const accountDeletionContent = guideOf('yeoun') as NonNullable<ReturnType<typeof guideOf>>;
+const legalDoc = (key: LegalDocKey) => anyDoc('yeoun', key);
+const legalContent = (key: LegalDocKey, date: string) => anyContent('yeoun', key, date);
 const PATH = '/yeoun/account-deletion/';
 const EMAIL = 'hasuidev@gmail.com';
 
@@ -162,9 +167,11 @@ test('the page draws the same main as the served HTML, so nothing moves when the
 test('the footer links here from every page; the hub and the app page keep it out of their main', () => {
   [ '/', '/yeoun', '/yeoun/terms/', '/yeoun/privacy/', '/nope' ].forEach((path) => {
     const { unmount } = renderAt(path);
-    expect(within(screen.getByRole('contentinfo')).getByRole('link', { name: '계정 삭제' })).toHaveAttribute('href', PATH);
+    // The hub and the 404 belong to the whole site (two apps), so their footers name Yeoun before each document.
+    const name = path === '/' || path === '/nope' ? '여운 계정 삭제' : '계정 삭제';
+    expect(within(screen.getByRole('contentinfo')).getByRole('link', { name })).toHaveAttribute('href', PATH);
     const main = screen.getByRole('main');
-    expect(within(main).queryByRole('link', { name: '계정 삭제' })).not.toBeInTheDocument();
+    expect(within(main).queryByRole('link', { name: /계정 삭제/ })).not.toBeInTheDocument();
     unmount();
   });
   renderAt('/yeoun');
