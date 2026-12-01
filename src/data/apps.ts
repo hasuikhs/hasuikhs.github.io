@@ -1,5 +1,5 @@
 // Single source for every string and link the pages render. The legal documents' names, paths and page labels
-// live in src/content/legal/legal.json, which the build scripts read too (scripts/legal-docs.js).
+// live in src/content/legal/legal.json (per app), which the build scripts read too (scripts/legal-docs.js).
 // Phone captures are served from `${screenshotDir}/${key}-{light,dark}-{540,810}.webp`, with a 540x1200
 // `${key}-{light,dark}.jpg` fallback (see ShotPicture).
 import LEGAL from '../content/legal/legal.json';
@@ -30,7 +30,7 @@ export type AppStub = FixedStub | DatedStub;
 
 // In-page menu entry; `href` is the id of a section on the app page.
 export type AppAnchor = {
-  href: '#acts' | '#archive' | '#support';
+  href: '#acts' | '#archive' | '#story-chapters' | '#privacy' | '#support';
   label: string;
 };
 
@@ -88,7 +88,25 @@ export type AppFeatureList = {
   items: { icon: FeatureIconName; title: string; detail: string }[];
 };
 
-export type AppInfo = {
+// An app's documents. A path on this site ('/yeoun/privacy/') opens in place; anything else is an outside link.
+// Every app has a privacy policy; terms and account deletion only where the app has them (나날 has no account).
+export type AppLegalLinks = {
+  privacyPolicyUrl: string;
+  termsUrl?: string;
+  // Deleting the account and its data, in the app or without it (the page Google Play's policy links to).
+  accountDeletionUrl?: string;
+};
+
+// Where the app stands on Google Play. `released: false` draws an honest '출시 준비 중' line instead of the
+// badge (components/StoreStatus); flipping it to true turns every such line into the official badge.
+export type AppStore = {
+  released: boolean;
+  // The listing URL; only linked once the app is released (an unreleased listing would 404).
+  playStoreUrl: string;
+};
+
+// What every app on the hub has.
+export type HubApp = AppStore & {
   slug: string;
   name: string;
   tagline: string;
@@ -96,12 +114,14 @@ export type AppInfo = {
   summary: string;
   iconSrc: string;
   screenshotDir: string;
-  playStoreUrl: string;
-  // A path on this site ('/yeoun/privacy/') opens in place; anything else is an outside link.
-  privacyPolicyUrl: string;
-  termsUrl: string;
-  // Deleting the account and its data, in the app or without it (the page Google Play's policy links to).
-  accountDeletionUrl: string;
+  // The hub ticket's stub label, drawn in the display face.
+  hubStub: string;
+  // Optional: an app without its own documents shows none (the footer keeps only the contact).
+  legal?: AppLegalLinks;
+};
+
+export type AppInfo = HubApp & {
+  legal: AppLegalLinks;
   // Menu across the top of the app page, in page order.
   nav: AppAnchor[];
   eyebrow: string;
@@ -145,13 +165,19 @@ export const SITE = {
   backToTop: '맨 위로',
   playBadgeAlt: 'Google Play에서 다운로드',
   playTrademark: 'Google Play 및 Google Play 로고는 Google LLC의 상표입니다.',
-  privacyPolicy: LEGAL.documents.privacy.name,
-  terms: LEGAL.documents.terms.name,
-  accountDeletion: LEGAL.accountDeletion.name,
+  // The documents' names are the same for every app ('개인정보처리방침'); Yeoun has all three.
+  privacyPolicy: LEGAL.apps.yeoun.documents.privacy.name,
+  terms: LEGAL.apps.yeoun.documents.terms.name,
+  accountDeletion: LEGAL.apps.yeoun.accountDeletion.name,
   contact: '문의하기',
+  // An app not on Google Play yet (HubApp.released false): this line stands where the badge will go.
+  storeUpcoming: 'Google Play 출시 준비 중',
 };
 
 export const CONTACT_EMAIL = 'hasuidev@gmail.com';
+
+// Hub stub label of Yeoun, also drawn in the display face.
+export const HUB_STUB_LABEL = '공연 기록';
 
 export const YEOUN: AppInfo = {
   slug: 'yeoun',
@@ -162,11 +188,15 @@ export const YEOUN: AppInfo = {
     '막이 내린 뒤에도 오래 남는 순간이 있어요. 여운은 그 순간을 티켓 한 장씩 모아 두는 공연 기록 다이어리예요.',
   iconSrc: '/apps/yeoun-icon.png',
   screenshotDir: '/apps/yeoun/screens',
+  released: true,
   playStoreUrl: 'https://play.google.com/store/apps/details?id=com.hskim.yeoun',
+  hubStub: HUB_STUB_LABEL,
   // The documents are pages of this site now (src/pages/Legal, src/content/legal), no longer on Notion.
-  privacyPolicyUrl: LEGAL.documents.privacy.path,
-  termsUrl: LEGAL.documents.terms.path,
-  accountDeletionUrl: LEGAL.accountDeletion.path,
+  legal: {
+    privacyPolicyUrl: LEGAL.apps.yeoun.documents.privacy.path,
+    termsUrl: LEGAL.apps.yeoun.documents.terms.path,
+    accountDeletionUrl: LEGAL.apps.yeoun.accountDeletion.path,
+  },
   nav: [
     { href: '#acts', label: '주요 기능' },
     { href: '#archive', label: '더 많은 기능' },
@@ -392,16 +422,285 @@ export const YEOUN: AppInfo = {
   closingStub: { value: '여운', sub: SITE.platform },
 };
 
-export const APPS: AppInfo[] = [ YEOUN ];
+// ---------- 나날 ----------
+
+// A feature chapter of the 나날 scroll story: its copy beside the phone, and the captures the phone shows.
+export type NanalChapter = {
+  id: 'ledger' | 'stats' | 'assets' | 'capture';
+  index: string;
+  label: string;
+  titleLines: [string, string];
+  body: string;
+  points: string[];
+  // One or two captures: on the scroll stage the phone turns from the first to the second halfway through.
+  screens: AppScreenshot[];
+  // Labels that pop up beside the phone while the chapter plays (decoration; the points say the same).
+  // `y` is the height on the capture (0-100) of what the label points at; `screen` which capture it belongs to.
+  marks: { label: string; y: number; screen: 0 | 1 }[];
+};
+
+export type NanalInfo = HubApp & {
+  // Its privacy policy only: no account, so no terms or account deletion page.
+  legal: AppLegalLinks;
+  nav: AppAnchor[];
+  eyebrow: string;
+  heroLede: string;
+  heroMore: string;
+  heroScreen: AppScreenshot;
+  // The readout beside the hero phone, in a corner-bracket frame.
+  hud: { chip: string; lines: string[] };
+  // Two pills that float by the hero phone and fly past on scroll (decoration).
+  floaters: { text: string; amount?: string }[];
+  scrollHint: string;
+  vision: { chip: string; titleLines: [string, string]; body: string };
+  storyHeading: string;
+  chapters: NanalChapter[];
+  // The glass card beside the last chapter: what a payment notification leaves behind.
+  captureCard: { title: string; items: string[]; note: string };
+  privacy: {
+    eyebrow: string;
+    titleLines: [string, string];
+    lede: string;
+    cards: { label: string; title: string; body: string }[];
+    facts: { value: string; label: string }[];
+  };
+  more: { label: string; items: { title: string; detail: string }[] };
+  noticeTitle: string;
+  recommendedTitle: string;
+  recommendedFor: string[];
+  notesTitle: string;
+  notes: string[];
+  closing: { eyebrow: string; titleLines: [string, string]; sub: string };
+};
+
+// Facts only from the app's own help text (src/features/help/help-content.ts), app.json and docs/plan.md
+// (checked 2026-12-01). 나날 records what happened at the bank; it is not linked to any bank.
+export const NANAL: NanalInfo = {
+  slug: 'nanal',
+  name: '나날',
+  tagline: '가계부·자산 관리',
+  catchphrase: '숫자는 정확하게, 기록은 나만 알게',
+  summary:
+    '하루의 지출부터 적금 회차, 순자산의 흐름까지. 나날은 모든 기록을 이 기기에만 저장하는 Android 가계부·자산 관리 앱이에요.',
+  iconSrc: '/apps/nanal-icon.png',
+  screenshotDir: '/apps/nanal/screens',
+  // Not on Google Play yet: the pages say '출시 준비 중' until this flips (the URL is not linked before).
+  released: false,
+  playStoreUrl: 'https://play.google.com/store/apps/details?id=com.hskim.nanal',
+  hubStub: '가계부·자산',
+  // The policy is a page of this site (src/content/legal/nanal/privacy), like Yeoun's documents.
+  legal: {
+    privacyPolicyUrl: LEGAL.apps.nanal.documents.privacy.path,
+  },
+  nav: [
+    { href: '#story-chapters', label: '주요 기능' },
+    { href: '#privacy', label: '개인정보' },
+    { href: '#support', label: '문의' },
+  ],
+  eyebrow: '나날 · 가계부·자산 관리',
+  heroLede:
+    '지출과 수입, 예금·적금과 순자산까지 한 앱에 차곡차곡 남겨요. 가입할 계정도, 기록을 받아 가는 서버도 없어요.',
+  heroMore: '기능 둘러보기',
+  heroScreen: {
+    key: 'ledger',
+    alt: '나날 가계부 탭 — 11월 지출과 예산 바, 확인할 알림 10건, 수입·지출·계, 30일에 묶인 내역',
+  },
+  hud: {
+    chip: '이 기기에만',
+    lines: [ '계정 없음', '서버 저장 없음', '백업은 암호화 파일로' ],
+  },
+  floaters: [
+    { text: '예금·적금 만기 D-day' },
+    { text: '결제 알림 자동 기록' },
+  ],
+  scrollHint: '스크롤해서 둘러보기',
+  vision: {
+    chip: '나날이 하는 일',
+    titleLines: [ '하루하루 남긴 숫자가', '내 자산의 흐름이 되도록' ],
+    body: '오늘 적은 한 줄이 예산 바와 분석, 계좌 잔액과 순자산까지 이어져요.',
+  },
+  storyHeading: '주요 기능',
+  chapters: [
+    {
+      id: 'ledger',
+      index: '01',
+      label: '가계부·캘린더',
+      titleLines: [ '하루씩 쌓이는 가계부,', '한 달은 캘린더로' ],
+      body: '맨 위의 이번 달 지출과 예산 바 아래로 날짜별 내역이 이어져요. 캘린더 탭에서는 달력 칸마다 그날의 수입과 지출이 짧게 보여요.',
+      points: [
+        '예산 바의 눈금으로 오늘까지 써도 되는 지점을 확인해요',
+        '캘린더에서 고른 날의 기록을 보고, + 버튼으로 그 날짜에 바로 적어요',
+        '모든 기간의 기록을 내용·카테고리·결제 수단·금액으로 찾아요',
+      ],
+      screens: [
+        { key: 'ledger', alt: '나날 가계부 탭 — 11월 지출과 예산 바, 확인할 알림 10건, 수입·지출·계, 30일에 묶인 내역' },
+        { key: 'calendar', alt: '나날 캘린더 탭 — 11월 달력 칸마다 그날의 수입과 지출, 아래에 고른 날의 기록' },
+      ],
+      marks: [
+        { label: '예산 바', y: 23, screen: 0 },
+        { label: '날짜별 내역', y: 53, screen: 0 },
+        { label: '그날의 수입·지출', y: 36, screen: 1 },
+      ],
+    },
+    {
+      id: 'stats',
+      index: '02',
+      label: '분석',
+      titleLines: [ '어디에 썼는지,', '도넛 하나로 보여요' ],
+      body: '주·월·년을 고르면 그 기간의 카테고리별 지출을 도넛과 목록으로 보여 줘요. 합계 아래에는 지난 기간 같은 때와 비교한 한 줄이 나와요.',
+      points: [
+        '카테고리를 누르면 하위 분류와 거래까지 자세히 봐요',
+        '흐름 막대로 요일별·날짜별·월별 돈의 흐름을 봐요',
+        '평균·최다 지출과 요일 패턴은 항목 편집에서 켜요',
+      ],
+      screens: [
+        { key: 'stats', alt: '나날 분석 탭 — 11월 지출 합계와 전달 비교, 가장 큰 비중 주거·통신 38%의 카테고리 도넛과 목록' },
+      ],
+      marks: [
+        { label: '지난 기간과 비교', y: 25, screen: 0 },
+        { label: '카테고리 도넛', y: 38, screen: 0 },
+        { label: '하위 분류로', y: 58, screen: 0 },
+      ],
+    },
+    {
+      id: 'assets',
+      index: '03',
+      label: '자산·적금',
+      titleLines: [ '순자산의 흐름과', '적금 회차까지 한곳에' ],
+      body: '자산 탭 맨 위에서 자산에서 부채를 뺀 순자산이 어떻게 변해 왔는지 보여 줘요. 예금·적금은 가입일·기간·이율을 넣으면 만기일과 받을 금액을 계산해요.',
+      points: [
+        '순자산은 라인과 캔들 차트로, 계좌는 종류별 묶음으로 봐요',
+        '정부 기여금이 붙는 정책 적금은 기여금까지 따로 남겨요',
+        '적금은 회차별 납입 이력과 만기 D-day를 한눈에 봐요',
+      ],
+      screens: [
+        { key: 'assets', alt: '나날 자산 탭 — 최근 6개월 순자산 선 그래프와 추세 점선, 종류별 자산 도넛' },
+        { key: 'savings', alt: '나날 청년 적금 상세 — 24회 중 18회까지 낸 금액 그래프, 만기 D-day, 회차별 납입 이력' },
+      ],
+      marks: [
+        { label: '선·캔들 차트', y: 14, screen: 0 },
+        { label: '추세 예상 점선', y: 31, screen: 0 },
+        { label: '회차별 납입', y: 31, screen: 1 },
+        { label: '만기 D-day', y: 57, screen: 1 },
+        { label: '납입 이력', y: 80, screen: 1 },
+      ],
+    },
+    {
+      id: 'capture',
+      index: '04',
+      label: '빠른 기록·결제 알림',
+      titleLines: [ '기록은 빠르게,', '결제 알림은 미리 준비해요' ],
+      body: '+ 버튼을 누르면 빠른 기록이 열려요. 카드·페이 승인이나 은행 입출금 알림이 오면 기록을 대신 준비해 두고, 확인한 건만 가계부에 넣어요.',
+      points: [
+        '지출·수입·이체를 고르고 금액과 내용만 적으면 끝이에요',
+        '같은 내용의 최근 기록으로 카테고리를 미리 골라 둬요',
+        '알림 원문은 처리하면 바로 지우고, 기기 밖으로 보내지 않아요',
+      ],
+      screens: [
+        { key: 'entry', alt: '나날 빠른 기록 시트 — 확인할 알림 먼저 확인, 날짜와 시간, 지출·수입·이체, 금액, 자주 쓰는 카테고리' },
+      ],
+      marks: [
+        { label: '확인할 알림 먼저', y: 26, screen: 0 },
+        { label: '지출·수입·이체', y: 48, screen: 0 },
+      ],
+    },
+  ],
+  captureCard: {
+    title: '카드·페이 결제 알림에서 남기는 것',
+    items: [ '금액', '결제한 곳', '시각', '카드 끝 4자리' ],
+    note: '은행 입출금 알림은 금액·시각·계좌 끝 4자리와 보낸 분·받는 분 이름을 남겨요.',
+  },
+  privacy: {
+    eyebrow: '개인정보',
+    titleLines: [ '나날은 기록을', '기기 밖으로 보내지 않아요' ],
+    lede: '나날의 모든 기록은 이 기기에만 저장돼요. 계정이나 서버가 없고, 가계부 기록은 기기 밖으로 보내지 않아요.',
+    cards: [
+      {
+        label: '보관',
+        title: '이 기기에만 저장',
+        body: '가입할 계정이 없어 바로 시작해요. 기기를 바꾸거나 앱을 지우기 전에는 암호화 백업을 만들어 따로 보관해 주세요.',
+      },
+      {
+        label: '백업',
+        title: '내가 보관하는 암호화 백업',
+        body: '모든 기록을 비밀번호로 잠근 파일로 만들어 Drive, 내 파일, 메신저처럼 원하는 곳에 직접 보관해요. 비밀번호를 잊으면 누구도, 나날도 열 수 없어요.',
+      },
+      {
+        label: '광고',
+        title: '광고와 기록은 따로',
+        body: '나날에는 광고가 보여요. 광고를 위해 광고 식별자 같은 기기 정보는 Google에 전달될 수 있지만, 금액·카테고리·가맹점·계좌 같은 기록은 광고에 쓰지 않아요.',
+      },
+    ],
+    facts: [
+      { value: '0개', label: '만들어야 할 계정' },
+      { value: '6자리', label: '앱 잠금 비밀번호, 지문·얼굴로도 열어요' },
+      { value: '•••', label: '금액 숨기기로 모든 금액을 가려요' },
+      { value: '끝 4자리', label: '결제 알림에서 남기는 카드 번호' },
+    ],
+  },
+  more: {
+    label: '그 밖에도',
+    items: [
+      {
+        title: '백업·엑셀',
+        detail: '암호화 백업과 복원, 엑셀로 내보내기·가져오기를 해요. 가져오기는 미리 본 뒤 합쳐 넣고, 마지막 가져오기만 통째로 되돌릴 수 있어요.',
+      },
+      {
+        title: '앱 잠금·금액 숨기기',
+        detail: '6자리 비밀번호와 지문·얼굴로 앱을 잠가요. 금액 숨기기를 켜면 모든 금액을 ••• 모양으로 가려요.',
+      },
+      {
+        title: '다크 모드·색약 모드·글자 크기',
+        detail: '라이트·다크 테마를 고르고, 색약 모드는 수입·지출 색을 파랑·황토색으로 바꿔요. 글자는 보통·크게·아주 크게 중에 골라요.',
+      },
+      {
+        title: '외화 계좌',
+        detail: '현금·입출금 계좌를 달러·엔·유로 같은 통화로 만들고, 직접 넣은 환율로 원화 평가액과 평균 환율 대비 손익을 함께 봐요.',
+      },
+      {
+        title: '정책 적금 기여금',
+        detail: '정부 기여금이 붙는 정책 적금은 상품을 고르면 가입 조건이 채워지고, 받은 기여금은 수입으로 따로 남겨요.',
+      },
+      {
+        title: '항목 편집',
+        detail: '가계부·분석·자산 탭에 보여 줄 항목을 고르고 순서를 바꿔요. 항목을 바꿔도 기록은 그대로예요.',
+      },
+    ],
+  },
+  noticeTitle: '시작하기 전에',
+  recommendedTitle: '이런 분께 추천해요',
+  recommendedFor: [
+    '가계부와 예금·적금, 순자산을 한 앱에서 보고 싶은 분',
+    '돈 기록을 어디에도 올리지 않고 내 기기에만 두고 싶은 분',
+    '예금·적금의 회차와 만기를 한곳에서 챙기는 분',
+    '카드 결제를 일일이 옮겨 적기 번거로웠던 분',
+  ],
+  notesTitle: '이용 안내',
+  notes: [
+    'Android 전용 앱이에요.',
+    '가입이나 로그인 없이 바로 시작해요.',
+    '모든 기록은 이 기기에만 저장돼요. 기기를 바꾸기 전에는 암호화 백업을 만들어 보관해 주세요.',
+    '나날은 은행과 연결되지 않아요. 은행에서 일어난 일을 직접 기록해요. 환율도 직접 넣어요.',
+    '결제 알림 자동 기록은 설명을 읽고 동의한 뒤 알림 접근을 허용하면 시작돼요.',
+    '광고가 보여요. 광고 식별자 같은 기기 정보는 Google에 전달될 수 있고, 가계부 기록은 광고에 쓰지 않아요.',
+  ],
+  closing: {
+    eyebrow: '나날 시작하기',
+    titleLines: [ '오늘 적은 한 줄이', '내일의 흐름이 돼요' ],
+    sub: '숫자는 정확하게, 기록은 내 기기에. 나날과 함께 하루씩 남겨 보세요.',
+  },
+};
+
+export const APPS: HubApp[] = [ YEOUN, NANAL ];
+
+// The hub entry of an app by its slug (a legal page's footer lists that app's documents); Yeoun if none matches.
+export const appOf = (slug: string): HubApp => APPS.find((app) => app.slug === slug) ?? YEOUN;
 
 export const HUB = {
   title: '앱 소개',
-  sub: '앱마다 기능과 약관, 문의처를 한곳에 모았어요.',
+  sub: '앱마다 기능과 안내, 문의처를 한곳에 모았어요.',
   more: '자세히 보기',
 };
-
-// Hub stub label, also drawn in the display face.
-export const HUB_STUB_LABEL = '공연 기록';
 
 export const NOT_FOUND = {
   title: '페이지를 찾을 수 없어요',
@@ -418,8 +717,7 @@ export const DISPLAY_STRINGS: string[] = [
   ...YEOUN.archive.titleLines,
   ...YEOUN.closing.titleLines,
   YEOUN.closingStub.value,
-  YEOUN.name,
+  ...APPS.flatMap((app) => [ app.name, app.hubStub ]),
   HUB.title,
-  HUB_STUB_LABEL,
   NOT_FOUND.title,
 ];

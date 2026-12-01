@@ -1,0 +1,15 @@
+/*
+ * 나날's paper, loaded with the site (App.tsx) while the rest of its styles come with its page's chunk
+ * (pages/Nanal imports styles/nanal.css). public/index.html marks <html data-app="nanal"> before the first
+ * paint on /nanal, and App's loading fallback while the chunk is on its way: the page's own colour from
+ * the first frame, never the site's paper in between. Same values as styles/nanal.css --paper.
+ */
+:root[data-app='nanal'],
+:root[data-app='nanal'] body {
+  background: #f4f5f6;
+}
+
+:root[data-app='nanal'][data-theme='dark'],
+:root[data-app='nanal'][data-theme='dark'] body {
+  background: #0c121c;
+}

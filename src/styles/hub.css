@@ -1,0 +1,205 @@
+/*
+ * 나날's card on the hub (pages/Home LedgerCard): a ledger page in the app's own Ink & Pine, beside Yeoun's
+ * ticket. Same footprint as the ticket (as wide, about 220px tall) so the list reads as one, but none of the
+ * ticket's marks: no perforation, no stub or right-hand column, no punch holes, no clay button. Two columns
+ * only (168px cover | body); the category labels the cover under a ledger's double rule.
+ * The hub itself stays in the site palette (no data-app on <html>), so every colour here is set on the card.
+ * Ink #121a28 · Paper #f4f5f6 · Pine 900 #12302a · 700 #2d5349 · 600 #3f6b5e · 150 #d8e2dd.
+ */
+.hub-ledger {
+  --lg-surface: #ffffff;
+  --lg-edge: #dde1e5;
+  --lg-cover: #d8e2dd; /* Pine 150 */
+  --lg-double: rgba(45, 83, 73, 0.4);
+  --lg-name: #121a28;
+  --lg-accent: #2d5349;
+  --lg-text: #535b65;
+  --lg-btn: #12302a;
+  --lg-btn-wipe: #121a28;
+  --lg-on-btn: #f4f5f6;
+  --lg-btn-lift: 3px 3px 0 rgba(18, 26, 40, 0.22);
+  --lg-chip: #d8e2dd;
+  --lg-on-chip: #12302a;
+  --lg-dot: #3f6b5e;
+  --lg-icon-ring: rgba(18, 26, 40, 0.12);
+  --lg-shadow: 0 1px 2px rgba(18, 26, 40, 0.06), 0 16px 30px -14px rgba(18, 26, 40, 0.22);
+  --lg-shadow-up: 0 1px 2px rgba(18, 26, 40, 0.06), 0 22px 36px -14px rgba(18, 26, 40, 0.28);
+  --focus: #2d5349;
+
+  display: grid;
+  grid-template-columns: 168px minmax(0, 1fr);
+  min-height: 220px;
+  overflow: hidden;
+  border: 1px solid var(--lg-edge);
+  border-radius: 20px;
+  background: var(--lg-surface);
+  box-shadow: var(--lg-shadow);
+  transition:
+    transform 0.3s var(--ease-out-quint),
+    box-shadow 0.3s var(--ease-out-quint);
+}
+
+:root[data-theme='dark'] .hub-ledger {
+  --lg-surface: #121a28; /* Ink 900 */
+  --lg-edge: #232e42;
+  --lg-cover: #12302a; /* Pine 900 */
+  --lg-double: rgba(140, 181, 166, 0.38);
+  --lg-name: #f4f5f6;
+  --lg-accent: #8cb5a6;
+  --lg-text: #a3acb8;
+  --lg-btn: #3f6b5e; /* Pine 600: Paper on it is 5.6:1 */
+  --lg-btn-wipe: #2d5349;
+  --lg-on-btn: #f4f5f6;
+  --lg-btn-lift: 3px 3px 0 #0a1c18;
+  --lg-chip: rgba(140, 181, 166, 0.14);
+  --lg-on-chip: #d8e2dd;
+  --lg-dot: #8cb5a6;
+  --lg-icon-ring: rgba(140, 181, 166, 0.3); /* the ink tile would vanish into the ink card without it */
+  --lg-shadow: 0 2px 6px rgba(0, 0, 0, 0.5), 0 22px 40px -18px rgba(0, 0, 0, 0.9);
+  --lg-shadow-up: 0 2px 6px rgba(0, 0, 0, 0.5), 0 28px 48px -18px rgba(0, 0, 0, 1);
+  --focus: #8cb5a6;
+}
+
+/* Cover: the app icon (an ink tile) on the pine page edge, labelled with the category like a ledger's spine. */
+.hub-ledger__cover {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 18px;
+  padding: 20px 14px;
+  background: var(--lg-cover);
+}
+
+.hub-ledger .hub-icon {
+  box-shadow: 0 0 0 1px var(--lg-icon-ring), 0 10px 22px -8px rgba(18, 26, 40, 0.35);
+}
+
+.hub-ledger__body {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-width: 0;
+  padding: 28px 32px;
+  /* A ledger's margin line where the cover meets the page. */
+  border-left: 3px double var(--lg-double);
+}
+
+/* The category over the platform, under a thin double rule (the line under a total). */
+.hub-ledger__head {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  align-self: stretch;
+  padding-top: 8px;
+  border-top: 3px double var(--lg-double);
+}
+
+.hub-ledger__label {
+  color: var(--lg-accent);
+  font-size: 15px;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+.hub-ledger__head .micro {
+  color: var(--lg-text);
+}
+
+.hub-ledger .hub-card__name {
+  color: var(--lg-name);
+}
+
+.hub-ledger .hub-card__tagline {
+  color: var(--lg-accent);
+}
+
+.hub-ledger .hub-card__summary {
+  color: var(--lg-text);
+}
+
+/* '자세히 보기' in pine, wiping to ink (light) or a deeper pine (dark) on hover. */
+.hub-ledger .btn {
+  border-color: var(--lg-btn);
+  background: var(--lg-btn);
+  color: var(--lg-on-btn);
+}
+
+.hub-ledger .btn::before {
+  background: var(--lg-btn-wipe);
+}
+
+.hub-ledger .btn:active {
+  color: var(--lg-on-btn);
+}
+
+@media (hover: hover) {
+  .hub-ledger:hover {
+    transform: translateY(-2px);
+    box-shadow: var(--lg-shadow-up);
+  }
+
+  .hub-ledger .btn:hover,
+  :root[data-theme='dark'] .hub-ledger .btn:hover {
+    color: var(--lg-on-btn);
+    box-shadow: var(--lg-btn-lift);
+  }
+}
+
+/* '출시 준비 중' as a pine chip. */
+.hub-ledger .store-status {
+  border-color: transparent;
+  background: var(--lg-chip);
+  color: var(--lg-on-chip);
+}
+
+.hub-ledger .store-status__dot {
+  background: var(--lg-dot);
+}
+
+/* Phone: one column like Yeoun's vertical ticket; the header line stays at the top of the page. */
+.hub-ledger--v {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.hub-ledger--v .hub-ledger__body {
+  padding: 20px 20px 28px;
+  border-left: 0;
+}
+
+.hub-ledger--v .hub-ledger__head {
+  flex-direction: row;
+  align-items: baseline;
+  gap: 8px;
+  margin-bottom: 18px;
+  padding-top: 0;
+  padding-bottom: 8px;
+  border-top: 0;
+  border-bottom: 3px double var(--lg-double);
+}
+
+.hub-ledger--v .hub-ledger__label::after {
+  content: '·';
+  margin-left: 8px;
+  color: var(--lg-text);
+}
+
+.hub-ledger--v .hub-icon {
+  width: 64px;
+  height: 64px;
+  margin-bottom: 16px;
+  border-radius: 15px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hub-ledger {
+    transition-duration: 0.01s !important;
+  }
+
+  .hub-ledger:hover {
+    transform: none !important;
+  }
+}

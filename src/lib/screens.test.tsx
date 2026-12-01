@@ -6,16 +6,22 @@ import { renderToStaticMarkup as staticHtml } from 'react-dom/server';
 
 import PhoneScreenshot from '../components/PhoneScreenshot';
 import { WEBP_WIDTHS } from '../components/ShotPicture';
-import { YEOUN } from '../data/apps';
+import { NANAL, YEOUN } from '../data/apps';
 
 const PUBLIC = path.join(__dirname, '..', '..', 'public');
 const THEMES = [ 'light', 'dark' ] as const;
 
-// Every capture the page draws: the acts and the feature tiles.
-const KEYS = Array.from(new Set([
-  ...YEOUN.acts.map((act) => act.screenshot.key),
-  ...YEOUN.archive.groups.flatMap((group) => group.tiles.map((tile) => tile.screenshot.key)),
-]));
+// Every capture the pages draw: Yeoun's acts and feature tiles, 나날's hero and chapters.
+const SHOTS: [ string, string ][] = [
+  ...Array.from(new Set([
+    ...YEOUN.acts.map((act) => act.screenshot.key),
+    ...YEOUN.archive.groups.flatMap((group) => group.tiles.map((tile) => tile.screenshot.key)),
+  ])).map((key) => [ YEOUN.screenshotDir, key ] as [ string, string ]),
+  ...Array.from(new Set([
+    NANAL.heroScreen.key,
+    ...NANAL.chapters.flatMap((chapter) => chapter.screens.map((shot) => shot.key)),
+  ])).map((key) => [ NANAL.screenshotDir, key ] as [ string, string ]),
+];
 
 // Width and height from a WebP header (lossy 'VP8 ', lossless 'VP8L' or extended 'VP8X').
 const webpSize = (file: string) => {
@@ -36,8 +42,8 @@ const webpSize = (file: string) => {
 
 describe('app screen captures', () => {
   // A <source> whose file 404s does not fall back to the <img>, so a missing WebP would blank the screen.
-  test.each(KEYS.flatMap((key) => THEMES.map((theme) => [ key, theme ] as const)))('%s (%s): every WebP width and the JPG fallback exist', (key, theme) => {
-    const base = path.join(PUBLIC, YEOUN.screenshotDir, `${key}-${theme}`);
+  test.each(SHOTS.flatMap(([ dir, key ]) => THEMES.map((theme) => [ `${dir}/${key}`, theme ] as const)))('%s (%s): every WebP width and the JPG fallback exist', (shot, theme) => {
+    const base = path.join(PUBLIC, `${shot}-${theme}`);
     expect(existsSync(`${base}.jpg`)).toBe(true);
     WEBP_WIDTHS.forEach((width) => {
       const file = `${base}-${width}.webp`;
@@ -47,6 +53,11 @@ describe('app screen captures', () => {
     });
     // Lighter than the fallback JPG it replaces at the same width.
     expect(statSync(`${base}-540.webp`).size).toBeLessThan(statSync(`${base}.jpg`).size);
+  });
+
+  test('나날 draws the six captures of its story', () => {
+    expect(SHOTS.filter(([ dir ]) => dir === NANAL.screenshotDir).map(([ , key ]) => key).sort())
+      .toEqual([ 'assets', 'calendar', 'entry', 'ledger', 'savings', 'stats' ]);
   });
 
   test('the picture offers the WebP widths with the drawn size, and keeps the JPG as its <img>', () => {

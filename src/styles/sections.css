@@ -857,6 +857,27 @@
   }
 }
 
+/* An app not on Google Play yet (components/StoreStatus): a quiet line where the badge will go. */
+.store-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 0 18px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  color: var(--fg-80);
+  font: 600 14px/1.2 var(--sans);
+}
+
+.store-status__dot {
+  flex: 0 0 auto;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--brand);
+}
+
 /* The hub column is 960 wide; line the footer up with it. */
 .hub ~ .site-footer .container {
   max-width: 960px;

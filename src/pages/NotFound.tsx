@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 
 import SiteFooter from '../components/SiteFooter';
 import ThemeToggle from '../components/ThemeToggle';
-import { NOT_FOUND } from '../data/apps';
+import { APPS, NOT_FOUND } from '../data/apps';
 import PAGE_META from '../data/pageMeta.json';
 import useDocumentTitle from '../hooks/useDocumentTitle';
 import useEntrance from '../hooks/useEntrance';
@@ -26,7 +26,8 @@ function NotFound() {
           <Link className="btn" to="/">{ NOT_FOUND.homeLink }</Link>
         </div>
       </main>
-      <SiteFooter />
+      { /* Like the hub: every app's documents, each named, since a lost visitor may have come from either app. */ }
+      <SiteFooter apps={ APPS } named />
     </>
   );
 }

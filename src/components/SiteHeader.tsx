@@ -11,6 +11,8 @@ type SiteHeaderProps = {
   anchors?: AppAnchor[];
   // The '#acts' entry opens act one directly while the scroll stage is on.
   onActsClick?: (event: MouseEvent<HTMLAnchorElement>) => void;
+  // The same for '#story-chapters' on 나날's page: its first feature chapter on the stage, the chapters' heading on the stacked page.
+  onStoryClick?: (event: MouseEvent<HTMLAnchorElement>) => void;
   // Where the back link goes: the hub, unless the page belongs to an app (the legal documents: the app page).
   back?: { to: string; label: string };
   // The slide-in on load. Off where the served HTML already shows the header (the legal documents): the
@@ -21,7 +23,7 @@ type SiteHeaderProps = {
 
 // Sticky: it slides away while the reader scrolls down and comes back on any scroll up (and whenever focus
 // is inside it, sections.css), so the menu and the theme switch are one flick away on a long page.
-function SiteHeader({ anchors = [], onActsClick, back, entrance = true, className }: SiteHeaderProps) {
+function SiteHeader({ anchors = [], onActsClick, onStoryClick, back, entrance = true, className }: SiteHeaderProps) {
   const { down } = useScrollState();
   return (
     <header className={ `site-header${className ? ` ${className}` : ''}` } data-hidden={ down ? '' : undefined }>
@@ -42,7 +44,7 @@ function SiteHeader({ anchors = [], onActsClick, back, entrance = true, classNam
                 <a
                   key={ anchor.href }
                   href={ anchor.href }
-                  onClick={ anchor.href === '#acts' ? onActsClick : undefined }
+                  onClick={ anchor.href === '#acts' ? onActsClick : anchor.href === '#story-chapters' ? onStoryClick : undefined }
                 >
                   { anchor.label }
                 </a>

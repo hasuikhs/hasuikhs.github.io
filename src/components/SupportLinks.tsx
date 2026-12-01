@@ -1,11 +1,14 @@
 import { Link } from 'react-router-dom';
 
 import { CONTACT_EMAIL, SITE } from '../data/apps';
-import type { AppInfo } from '../data/apps';
+import type { HubApp } from '../data/apps';
 
-// Terms, account deletion and contact as one compact row (the footer).
+// The apps' documents (privacy policy, terms, account deletion: whichever each app has) and the contact as one
+// compact row (the footer).
 type SupportLinksProps = {
-  app: AppInfo;
+  apps: HubApp[];
+  // Put the app's name before each document (the hub lists several apps, so '개인정보처리방침' alone is unclear).
+  named?: boolean;
 };
 
 type SupportLink = {
@@ -17,11 +20,23 @@ type SupportLink = {
 // The documents are pages of this site (a path), opened in place; the contact is a mailto: link.
 const isPage = (href: string) => href.startsWith('/');
 
-function SupportLinks({ app }: SupportLinksProps) {
+// One app's documents, those it has: 나날 has its privacy policy alone, never another app's terms.
+function documentsOf(app: HubApp, named: boolean): SupportLink[] {
+  if (!app.legal) {
+    return [];
+  }
+  const label = (name: string) => (named ? `${app.name} ${name}` : name);
+  const { privacyPolicyUrl, termsUrl, accountDeletionUrl } = app.legal;
+  return [
+    { label: label(SITE.privacyPolicy), href: privacyPolicyUrl },
+    ...(termsUrl ? [ { label: label(SITE.terms), href: termsUrl } ] : []),
+    ...(accountDeletionUrl ? [ { label: label(SITE.accountDeletion), href: accountDeletionUrl } ] : []),
+  ];
+}
+
+function SupportLinks({ apps, named = false }: SupportLinksProps) {
   const links: SupportLink[] = [
-    { label: SITE.privacyPolicy, href: app.privacyPolicyUrl },
-    { label: SITE.terms, href: app.termsUrl },
-    { label: SITE.accountDeletion, href: app.accountDeletionUrl },
+    ...apps.flatMap((app) => documentsOf(app, named)),
     { label: SITE.contact, detail: CONTACT_EMAIL, href: `mailto:${CONTACT_EMAIL}` },
   ];
 

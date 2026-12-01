@@ -8,7 +8,7 @@ import App from '../App';
 import { HUB, YEOUN } from '../data/apps';
 import { SCROLLED_AFTER } from '../hooks/useHasScrolled';
 import { STAGE_QUERY } from '../hooks/useTearStage';
-import { LEGAL_APP } from '../lib/legal';
+import { legalApp } from '../lib/legal';
 
 const stageCss = readFileSync(path.join(__dirname, '..', 'styles', 'stage.css'), 'utf8');
 
@@ -157,12 +157,12 @@ describe('phones: the scroll hint under the hero ticket', () => {
     };
 
     test('from the hub\'s \'자세히 보기\', it shows at the top', async () => {
-      await followFrom('/', 900, HUB.more);
+      await followFrom('/', 900, `${YEOUN.name} ${HUB.more}`);
       expect(screen.getByTestId('tear-hint')).not.toHaveAttribute('data-hidden');
     });
 
     test('from a policy page\'s back link, it shows at the top', async () => {
-      await followFrom('/yeoun/privacy', 1500, LEGAL_APP.backLabel);
+      await followFrom('/yeoun/privacy', 1500, legalApp('yeoun').backLabel);
       expect(screen.getByTestId('tear-hint')).not.toHaveAttribute('data-hidden');
     });
   });
