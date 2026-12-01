@@ -3,7 +3,7 @@
     "path": "/",
     "file": "index.html",
     "title": "앱 소개",
-    "description": "나만의 공연 기록 다이어리 여운을 소개합니다.",
+    "description": "공연 기록 다이어리 여운과 가계부·자산 관리 앱 나날을 소개합니다.",
     "image": {
       "path": "/logo512.png",
       "width": 512,
@@ -91,6 +91,36 @@
       "alt": "여운 앱 아이콘"
     },
     "twitterCard": "summary"
+  },
+  "nanal": {
+    "path": "/nanal/",
+    "file": "nanal/index.html",
+    "title": "나날 — 가계부·자산 관리",
+    "description": "하루의 지출부터 적금 회차, 순자산의 흐름까지. 나날은 모든 기록을 이 기기에만 저장하는 Android 가계부·자산 관리 앱이에요.",
+    "image": {
+      "path": "/apps/nanal-icon.png",
+      "width": 512,
+      "height": 512,
+      "alt": "나날 앱 아이콘"
+    },
+    "twitterCard": "summary",
+    "icon": "/apps/nanal-favicon.png",
+    "appleTouchIcon": "/apps/nanal-apple-touch-icon.png"
+  },
+  "nanalPrivacy": {
+    "path": "/nanal/privacy/",
+    "file": "nanal/privacy/index.html",
+    "title": "나날 개인정보처리방침",
+    "description": "2026년 12월 1일부터 시행하는 나날 개인정보처리방침이에요. 기록을 기기 안에서만 처리하는 방식과 광고 SDK가 수집하는 정보, 지우는 방법을 담았어요.",
+    "image": {
+      "path": "/apps/nanal-icon.png",
+      "width": 512,
+      "height": 512,
+      "alt": "나날 앱 아이콘"
+    },
+    "twitterCard": "summary",
+    "icon": "/apps/nanal-favicon.png",
+    "appleTouchIcon": "/apps/nanal-apple-touch-icon.png"
   },
   "notFound": {
     "file": "404.html",

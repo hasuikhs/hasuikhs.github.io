@@ -7,6 +7,7 @@ const fs = require('fs');
 const path = require('path');
 
 const PAGES = require('../src/data/pageMeta.json');
+const SITE_ICONS = require('../src/data/siteIcons.json');
 const { homepage } = require('../package.json');
 
 const PUBLIC_DIR = path.join(__dirname, '..', 'public');
@@ -25,6 +26,15 @@ const ROOT_END = '<!--/prerendered-->';
 const ROOT = /<div id="root">(?:<!--prerendered-->[\s\S]*?<!--\/prerendered-->)?<\/div>/g;
 const NOSCRIPT = /<noscript>[\s\S]*?<\/noscript>/g;
 
+// The shell's tab icon and home-screen icon (public/index.html), by their pageMeta.json key. Each page gets its
+// own (`icon`, `appleTouchIcon`: 나날's pages) or the site's (src/data/siteIcons.json), written into the same
+// tag, so running postbuild again rewrites the href instead of adding a tag.
+const ICON_LINKS = {
+  icon: /<link\s+rel="icon"\s[^>]*>/g,
+  appleTouchIcon: /<link\s+rel="apple-touch-icon"\s[^>]*>/g,
+};
+const HREF = /\shref="[^"]*"/;
+
 const IMAGE_TYPES = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp' };
 
 const escapeHtml = (value) =>
@@ -37,6 +47,14 @@ const absoluteUrl = (sitePath, origin = homepage) => new URL(sitePath, `${origin
 // reset), so the URL carries a hash of the file: a re-rendered card is fetched again under its new URL.
 const imageVersion = (imagePath) =>
   crypto.createHash('sha1').update(fs.readFileSync(path.join(PUBLIC_DIR, imagePath))).digest('hex').slice(0, 8);
+
+// '/apps/x.png' under the site's base path (the homepage's path: '' at the domain root), as %PUBLIC_URL% puts it.
+const sitePath = (publicPath, origin = homepage) => `${new URL(origin).pathname.replace(/\/+$/, '')}${publicPath}`;
+
+// A page's own icon carries its file's hash like a preview image, so a redrawn icon is fetched again; the
+// site's stays as the shell names it.
+const iconHref = (page, key, origin = homepage) =>
+  page[key] ? `${sitePath(page[key], origin)}?v=${imageVersion(page[key])}` : sitePath(SITE_ICONS[key], origin);
 
 const tag = (name, attrs) =>
   `<${name} ${Object.entries(attrs).map(([key, value]) => `${key}="${escapeHtml(value)}"`).join(' ')}>`;
@@ -95,9 +113,19 @@ function renderPage(shell, page, origin = homepage, root = '') {
   if (countOf(html, ROOT) !== 1) {
     throw new Error('page-meta: the shell needs exactly one <div id="root"></div>');
   }
+  Object.entries(ICON_LINKS).forEach(([ key, pattern ]) => {
+    if (countOf(html, pattern) !== 1) {
+      throw new Error(`page-meta: the shell needs exactly one <link> for ${key}`);
+    }
+  });
   const description = tag('meta', { name: 'description', content: page.description });
   const block = `${START}${metaTags(page, origin).join('')}${END}`;
-  const withMeta = html
+  const withIcons = Object.entries(ICON_LINKS).reduce(
+    (result, [ key, pattern ]) =>
+      result.replace(pattern, (link) => link.replace(HREF, () => ` href="${escapeHtml(iconHref(page, key, origin))}"`)),
+    html,
+  );
+  const withMeta = withIcons
     .replace(TITLE, () => `<title>${escapeHtml(page.title)}</title>`)
     .replace(DESCRIPTION, () => `${description}${block}`);
   if (!root) {
@@ -108,4 +136,4 @@ function renderPage(shell, page, origin = homepage, root = '') {
     .replace(ROOT, () => `<div id="root">${ROOT_START}${root}${ROOT_END}</div>`);
 }
 
-module.exports = { PAGES, absoluteUrl, imageVersion, metaTags, renderPage };
+module.exports = { PAGES, SITE_ICONS, absoluteUrl, iconHref, imageVersion, metaTags, renderPage };

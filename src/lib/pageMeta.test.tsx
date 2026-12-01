@@ -7,14 +7,17 @@ import { render } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 
 import App from '../App';
-import { HUB, HUB_STUB_LABEL, NOT_FOUND, SITE, YEOUN } from '../data/apps';
+import { HUB, HUB_STUB_LABEL, NANAL, NOT_FOUND, SITE, YEOUN } from '../data/apps';
 import PAGE_META from '../data/pageMeta.json';
+import SITE_ICONS from '../data/siteIcons.json';
 // Aliased: the testing-library lint rules take any `render*` call for a component render.
-import { metaTags, renderPage as pageHtml } from '../../scripts/page-meta';
+import { iconHref, metaTags, renderPage as pageHtml } from '../../scripts/page-meta';
 import { writeRoutes } from '../../scripts/copy-routes';
 import { legalRoutes, staticMarkup } from '../../scripts/legal-docs';
-import { accountDeletionContent, formatDate, legalContent, legalDoc } from './legal';
-import type { LegalDocKey } from './legal';
+import { accountDeletionContent as guideOf, allLegalDocs, formatDate, legalApp, legalContent } from './legal';
+import type { LegalAppKey, LegalDocKey } from './legal';
+
+const accountDeletionContent = guideOf('yeoun') as NonNullable<ReturnType<typeof guideOf>>;
 
 const ROOT = path.join(__dirname, '..', '..');
 const read = (...parts: string[]) => readFileSync(path.join(ROOT, ...parts), 'utf8');
@@ -29,6 +32,8 @@ type Page = {
   image?: { path: string; width: number; height: number; alt: string };
   twitterCard?: string;
   noindex?: boolean;
+  icon?: string;
+  appleTouchIcon?: string;
 };
 const PAGES: Record<keyof typeof PAGE_META, Page> = PAGE_META;
 
@@ -64,6 +69,10 @@ describe('page meta', () => {
     expect(PAGES.hub.title).toBe(HUB.title);
     expect(PAGES.yeoun.title).toBe(`${YEOUN.name} — ${YEOUN.tagline}`);
     expect(PAGES.yeoun.description).toBe(YEOUN.summary);
+    expect(PAGES.nanal.title).toBe(`${NANAL.name} — ${NANAL.tagline}`);
+    expect(PAGES.nanal.description).toBe(NANAL.summary);
+    // The hub introduces both apps.
+    [ YEOUN.name, NANAL.name ].forEach((name) => expect(PAGES.hub.description).toContain(name));
     expect(PAGES.notFound.title).toBe(NOT_FOUND.title);
     expect(PAGES.notFound.description).toBe(NOT_FOUND.body);
     expect(JSON.stringify(PAGE_META)).not.toMatch(STALE);
@@ -72,6 +81,8 @@ describe('page meta', () => {
   test('each route is written where GitHub Pages serves it', () => {
     expect(PAGES.hub).toMatchObject({ path: '/', file: 'index.html' });
     expect(PAGES.yeoun).toMatchObject({ path: `/${YEOUN.slug}/`, file: `${YEOUN.slug}/index.html` });
+    expect(PAGES.nanal).toMatchObject({ path: `/${NANAL.slug}/`, file: `${NANAL.slug}/index.html` });
+    expect(PAGES.nanal.noindex).toBeUndefined();
     expect(PAGES.notFound).toMatchObject({ file: '404.html', noindex: true });
     expect(PAGES.notFound.path).toBeUndefined();
     expect(JSON.parse(read('package.json')).homepage).toBe(ORIGIN);
@@ -80,12 +91,15 @@ describe('page meta', () => {
   test.each([
     [ '/', PAGES.hub.title ],
     [ '/yeoun', PAGES.yeoun.title ],
+    [ '/nanal', PAGES.nanal.title ],
     [ '/nope', PAGES.notFound.title ],
     [ '/yeoun/terms/', PAGES.yeounTerms.title ],
     [ '/yeoun/terms/2026-11-10/', PAGES['yeounTerms-2026-11-10'].title ],
     [ '/yeoun/privacy/', PAGES.yeounPrivacy.title ],
     [ '/yeoun/privacy/2026-11-10/', PAGES['yeounPrivacy-2026-11-10'].title ],
     [ '/yeoun/account-deletion/', PAGES.yeounAccountDeletion.title ],
+    [ '/nanal/privacy/', PAGES.nanalPrivacy.title ],
+    [ '/nanal/privacy', PAGES.nanalPrivacy.title ],
   ])('%s sets the same document title as its served HTML', (route, title) => {
     render(
       <MemoryRouter initialEntries={ [ route ] }>
@@ -130,6 +144,83 @@ describe('served HTML', () => {
     expect(metaValues(html, 'og:url')).toEqual([ `${ORIGIN}/` ]);
     expect(metaValues(html, 'og:image')).toEqual([ `${ORIGIN}/logo512.png?v=${versionOf('/logo512.png')}` ]);
     expect(metaValues(html, 'twitter:card')).toEqual([ 'summary' ]);
+  });
+
+  test('나날 carries a small card with its 512px app icon', () => {
+    const html = pageHtml(SHELL, PAGES.nanal);
+    expect(titlesOf(html)).toEqual([ '나날 — 가계부·자산 관리' ]);
+    expect(metaValues(html, 'og:url')).toEqual([ `${ORIGIN}/nanal/` ]);
+    expect(metaValues(html, 'og:image')).toEqual([ `${ORIGIN}/apps/nanal-icon.png?v=${versionOf('/apps/nanal-icon.png')}` ]);
+    expect(metaValues(html, 'og:image:width')).toEqual([ '512' ]);
+    expect(metaValues(html, 'twitter:card')).toEqual([ 'summary' ]);
+    expect(pngSize(path.join(ROOT, 'public', 'apps', 'nanal-icon.png'))).toEqual({ width: 512, height: 512 });
+    expect(PAGES.nanal.description).not.toMatch(/khasui|김한석/);
+  });
+
+  // The served shell paints 나날's page in its own palette before the script runs (no paper flash), and only
+  // that page: 404.html is the same shell, so a deeper path (the not-found page) must stay in the site's colours.
+  describe('the shell\'s first-paint script', () => {
+    // As built: %PUBLIC_URL% is '' at the domain root.
+    const script = ((SHELL.match(/<script>([\s\S]*?)<\/script>/) ?? [])[1] ?? '').replace(/%PUBLIC_URL%/g, '');
+    const before = window.location.pathname;
+    let meta: HTMLMetaElement;
+    let icon: HTMLLinkElement;
+
+    beforeEach(() => {
+      meta = document.createElement('meta');
+      meta.name = 'theme-color';
+      meta.content = '#fbf6ee';
+      icon = document.createElement('link');
+      icon.rel = 'icon';
+      icon.setAttribute('href', SITE_ICONS.icon);
+      document.head.append(icon, meta);
+      window.localStorage.setItem('site-theme', 'dark');
+    });
+
+    afterEach(() => {
+      meta.remove();
+      icon.remove();
+      window.localStorage.removeItem('site-theme');
+      document.documentElement.removeAttribute('data-app');
+      document.documentElement.removeAttribute('data-theme');
+      window.history.replaceState(null, '', before);
+    });
+
+    const runAt = (pathname: string) => {
+      window.history.replaceState(null, '', pathname);
+      // eslint-disable-next-line no-new-func
+      new Function(script)();
+    };
+
+    test.each([ '/nanal', '/nanal/' ])('%s gets the Ink & Pine palette and bar', (pathname) => {
+      expect(script).not.toBe('');
+      runAt(pathname);
+      expect(document.documentElement).toHaveAttribute('data-app', 'nanal');
+      expect(document.documentElement).toHaveAttribute('data-theme', 'dark');
+      expect(meta.content).toBe('#0c121c');
+      expect(icon.getAttribute('href')).toBe(PAGES.nanal.icon);
+    });
+
+    // The served /nanal/ runs the same script: its versioned icon (page-meta.js) is left as it is.
+    test('the served 나날 page keeps its versioned icon', () => {
+      const served = iconHref(PAGES.nanal, 'icon');
+      icon.setAttribute('href', served);
+      runAt('/nanal/');
+      expect(icon.getAttribute('href')).toBe(served);
+    });
+
+    test('runs without an icon link', () => {
+      icon.remove();
+      expect(() => runAt('/nanal')).not.toThrow();
+    });
+
+    test.each([ '/nanal/x', '/nanal/x/y', '/nanalx', '/yeoun', '/' ])('%s keeps the site\'s palette and bar', (pathname) => {
+      runAt(pathname);
+      expect(document.documentElement).not.toHaveAttribute('data-app');
+      expect(document.documentElement).toHaveAttribute('data-theme', 'dark');
+      expect(meta.content).toBe('#0d0d0d');
+      expect(icon.getAttribute('href')).toBe(SITE_ICONS.icon);
+    });
   });
 
   test('the not-found page is kept out of search and claims no URL or preview', () => {
@@ -245,8 +336,73 @@ describe('preview images', () => {
   });
 });
 
+// Each app's pages carry its own tab icon: 나날's pages (every served page under /nanal/) 나날's, with a version
+// like a preview image; the hub, 여운's pages and the not-found page the site's, as the shell names it.
+describe('tab icons', () => {
+  const NANAL_ICONS = { icon: '/apps/nanal-favicon.png', appleTouchIcon: '/apps/nanal-apple-touch-icon.png' };
+  const linkHref = (html: string, rel: string) => tagsOf(html, 'link').filter((attrs) => attrs.rel === rel).map((attrs) => attrs.href);
+  const isNanal = (page: Page) => Boolean(page.path?.startsWith(`/${NANAL.slug}/`));
+
+  test('the shell names the site\'s icons', () => {
+    expect(linkHref(SHELL, 'icon')).toEqual([ `%PUBLIC_URL%${SITE_ICONS.icon}` ]);
+    expect(linkHref(SHELL, 'apple-touch-icon')).toEqual([ `%PUBLIC_URL%${SITE_ICONS.appleTouchIcon}` ]);
+  });
+
+  test('every 나날 page declares 나날\'s icons, and no other page declares any', () => {
+    const nanalPages = Object.values(PAGES).filter(isNanal);
+    expect(nanalPages.map((page) => page.path)).toEqual(expect.arrayContaining([ '/nanal/', '/nanal/privacy/' ]));
+    Object.values(PAGES).forEach((page) => {
+      const icons = { icon: page.icon, appleTouchIcon: page.appleTouchIcon };
+      expect({ path: page.file, icons }).toEqual({ path: page.file, icons: isNanal(page) ? NANAL_ICONS : { icon: undefined, appleTouchIcon: undefined } });
+    });
+  });
+
+  test('나날\'s icons are a 48px tab icon and a 180px home-screen icon', () => {
+    expect(pngSize(path.join(ROOT, 'public', NANAL_ICONS.icon))).toEqual({ width: 48, height: 48 });
+    expect(pngSize(path.join(ROOT, 'public', NANAL_ICONS.appleTouchIcon))).toEqual({ width: 180, height: 180 });
+    expect(pngSize(path.join(ROOT, 'public', SITE_ICONS.icon))).toEqual({ width: 48, height: 48 });
+  });
+
+  test.each(Object.entries(PAGES))('%s is served with its own icons, one tag each', (_id, page) => {
+    const html = pageHtml(SHELL, page, undefined, page.path ? staticMarkup(page.path) : '');
+    const expected = isNanal(page)
+      ? [ `${NANAL_ICONS.icon}?v=${versionOf(NANAL_ICONS.icon)}`, `${NANAL_ICONS.appleTouchIcon}?v=${versionOf(NANAL_ICONS.appleTouchIcon)}` ]
+      : [ SITE_ICONS.icon, SITE_ICONS.appleTouchIcon ];
+    expect([ linkHref(html, 'icon'), linkHref(html, 'apple-touch-icon') ]).toEqual([ [ expected[0] ], [ expected[1] ] ]);
+  });
+
+  test('rendering again over a 나날 page puts the site\'s icons back', () => {
+    expect(pageHtml(pageHtml(SHELL, PAGES.nanal), PAGES.hub)).toBe(pageHtml(SHELL, PAGES.hub));
+    expect(pageHtml(pageHtml(SHELL, PAGES.yeoun), PAGES.nanal)).toBe(pageHtml(SHELL, PAGES.nanal));
+  });
+
+  test('a shell without exactly one icon link fails the build', () => {
+    expect(() => pageHtml(SHELL.replace(/<link rel="icon"[^>]*>/, ''), PAGES.hub)).toThrow(/exactly one <link> for icon/);
+    expect(() => pageHtml(SHELL.replace('</head>', '<link rel="apple-touch-icon" href="/x.png"></head>'), PAGES.hub))
+      .toThrow(/exactly one <link> for appleTouchIcon/);
+  });
+
+  test('postbuild writes each route\'s icons, and a second run adds no tag', () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'page-meta-'));
+    try {
+      writeFileSync(path.join(dir, 'index.html'), SHELL);
+      writeRoutes(dir);
+      writeRoutes(dir);
+      const iconOf = (file: string) => linkHref(readFileSync(path.join(dir, file), 'utf8'), 'icon');
+      const nanalIcon = `${NANAL_ICONS.icon}?v=${versionOf(NANAL_ICONS.icon)}`;
+      expect(iconOf('nanal/index.html')).toEqual([ nanalIcon ]);
+      expect(iconOf('nanal/privacy/index.html')).toEqual([ nanalIcon ]);
+      [ 'index.html', 'yeoun/index.html', 'yeoun/privacy/index.html', '404.html' ].forEach((file) => {
+        expect({ file, icon: iconOf(file) }).toEqual({ file, icon: [ SITE_ICONS.icon ] });
+      });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
 describe('legal documents', () => {
-  type Route = { key: LegalDocKey; date: string; current: boolean; path: string };
+  type Route = { app: LegalAppKey; key: LegalDocKey; date: string; current: boolean; path: string };
   const ROUTES = legalRoutes() as Route[];
   const pageAt = (sitePath: string) => Object.values(PAGES).find((page) => page.path === sitePath);
   const NAMES: Record<LegalDocKey, string> = { terms: '이용약관', privacy: '개인정보처리방침' };
@@ -257,6 +413,7 @@ describe('legal documents', () => {
       '/yeoun/terms/2026-11-10/',
       '/yeoun/privacy/',
       '/yeoun/privacy/2026-11-10/',
+      '/nanal/privacy/',
     ]);
   });
 
@@ -269,7 +426,7 @@ describe('legal documents', () => {
     });
     // No page claims a document path that is not a version (one left behind after a version was removed).
     Object.values(PAGES)
-      .filter((page) => page.path && /^\/yeoun\/(terms|privacy)\//.test(page.path))
+      .filter((page) => page.path && /^\/(yeoun|nanal)\/(terms|privacy)\//.test(page.path))
       .forEach((page) => expect(ROUTES.map((route) => route.path)).toContain(page.path));
   });
 
@@ -277,9 +434,10 @@ describe('legal documents', () => {
     ROUTES.forEach((route) => {
       const page = pageAt(route.path) as Page;
       const date = formatDate(route.date);
+      const app = legalApp(route.app).name;
       const expected = route.current
-        ? { title: `여운 ${NAMES[route.key]}`, description: new RegExp(`^${date}부터 시행하는 여운 ${NAMES[route.key]}이에요`) }
-        : { title: `여운 ${NAMES[route.key]} (${date} 시행)`, description: new RegExp(`^${date}부터 시행한 여운 ${NAMES[route.key]}의 이전 판이에요`) };
+        ? { title: `${app} ${NAMES[route.key]}`, description: new RegExp(`^${date}부터 시행하는 ${app} ${NAMES[route.key]}이에요`) }
+        : { title: `${app} ${NAMES[route.key]} (${date} 시행)`, description: new RegExp(`^${date}부터 시행한 ${app} ${NAMES[route.key]}의 이전 판이에요`) };
       expect(page.title).toBe(expected.title);
       expect(page.description).toMatch(expected.description);
       expect(page.description).not.toMatch(/khasui|김한석/);
@@ -296,7 +454,7 @@ describe('legal documents', () => {
     expect(metaValues(html, 'og:url')).toEqual([ url ]);
     expect(metaValues(html, 'robots')).toEqual(route.current ? [] : [ 'noindex' ]);
     // The document itself, readable without the script; no line saying it needs JavaScript.
-    const content = legalContent(route.key, route.date);
+    const content = legalContent(route.app, route.key, route.date);
     expect(html).toContain(`<div id="root"><!--prerendered--><div class="app">`);
     expect(html).toContain(`<h1 class="legal-doc__title">${content?.title}</h1>`);
     expect(html).toContain(content?.blocks.join(''));
@@ -319,10 +477,10 @@ describe('legal documents', () => {
       writeRoutes(dir);
       ROUTES.forEach((route) => {
         const html = readFileSync(path.join(dir, route.path.slice(1), 'index.html'), 'utf8');
-        expect(html).toContain(legalContent(route.key, route.date)?.blocks.join(''));
+        expect(html).toContain(legalContent(route.app, route.key, route.date)?.blocks.join(''));
         expect(titlesOf(html)).toEqual([ pageAt(route.path)?.title ]);
       });
-      [ 'index.html', 'yeoun/index.html', '404.html' ].forEach((file) => {
+      [ 'index.html', 'yeoun/index.html', 'nanal/index.html', '404.html' ].forEach((file) => {
         const html = readFileSync(path.join(dir, file), 'utf8');
         expect(html).toContain('<div id="root"></div>');
         expect(html).toContain('<noscript>');
@@ -333,9 +491,26 @@ describe('legal documents', () => {
   });
 
   test('a page for every version keeps legalDoc and pageMeta.json in step', () => {
-    ([ 'terms', 'privacy' ] as LegalDocKey[]).forEach((key) => {
-      legalDoc(key).versions.forEach((version) => expect(pageAt(version.path)).toBeDefined());
+    allLegalDocs().forEach((doc) => {
+      doc.versions.forEach((version) => expect(pageAt(version.path)).toBeDefined());
     });
+  });
+
+  // 나날's policy: a small card with the 나날 app icon (its intro page's card), not Yeoun's.
+  test('the 나날 privacy policy is served at /nanal/privacy/ with 나날\'s icon card and the prerendered document', () => {
+    const page = PAGES.nanalPrivacy;
+    expect(page).toMatchObject({ path: '/nanal/privacy/', file: 'nanal/privacy/index.html', title: '나날 개인정보처리방침' });
+    expect(page.noindex).toBeUndefined();
+    expect(page.image).toEqual(PAGES.nanal.image);
+    expect(page.twitterCard).toBe('summary');
+    const html = pageHtml(SHELL, page, undefined, staticMarkup(page.path as string));
+    expect(metaValues(html, 'og:image')).toEqual([ `${ORIGIN}/apps/nanal-icon.png?v=${versionOf('/apps/nanal-icon.png')}` ]);
+    expect(metaValues(html, 'og:image:alt')).toEqual([ '나날 앱 아이콘' ]);
+    expect(metaValues(html, 'og:title')).toEqual([ '나날 개인정보처리방침' ]);
+    expect(html).toContain('<h1 class="legal-doc__title">나날 개인정보처리방침</h1>');
+    expect(html).toContain('<a class="site-header__back" href="/nanal/">');
+    // The served shell is the site's: the first-paint script leaves /nanal/privacy/ in the site's palette.
+    expect(html).not.toMatch(/<html[^>]*data-app=/);
   });
 });
 
