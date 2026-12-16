@@ -174,8 +174,8 @@ test('act stubs are dated from today in Korea when the page renders', () => {
     expect(archive.getByText('5.0')).toBeInTheDocument();
     expect(archive.getByText('12.30')).toBeInTheDocument();
     expect(archive.getByText('관람 완료')).toHaveClass('stub__sub');
-    // The app's date format example in act two's points stays as written.
-    expect(curtain.getByText('티켓 상세 날짜에는 요일까지: 2026.11.07 (토) 19:30')).toBeInTheDocument();
+    // Act two's points stay as written; only the stubs follow today.
+    expect(curtain.getByText("비어 있는 '인상 깊은 장면'은 티켓 상세에서 바로 쓰기")).toBeInTheDocument();
   } finally {
     jest.useRealTimers();
   }
