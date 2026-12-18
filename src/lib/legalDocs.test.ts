@@ -9,12 +9,17 @@ import {
   OUTPUT,
   buildAccountDeletion,
   buildDocuments,
+  checkNotYetInForce,
   fill as scriptFill,
   formatDate as scriptFormatDate,
+  handOverRoutes,
   joinDots as scriptJoinDots,
+  kstIsoToday as scriptKstIsoToday,
   legalRoutes,
+  listedVersions as scriptListedVersions,
   renderDocument,
   renderGuide,
+  renderNotice,
   serialize,
   staticMarkup,
   versionLabel,
@@ -30,12 +35,20 @@ import {
   legalContent,
   legalDoc,
   legalDocKeys,
+  listedVersions,
 } from './legal';
 import type { LegalAppKey, LegalDocKey } from './legal';
+import { kstIsoToday } from './kstDate';
 import { joinDots } from './text';
 
+// The day the revised Yeoun privacy policy was announced, and the day it takes effect (legal.json `upcoming`).
+// The tests name the day they mean: which version is in force follows the date.
+const ANNOUNCED = '2026-12-18';
+const EFFECTIVE = '2026-12-25';
+
 // legal.json as the build script reads it: each app with its documents and, for Yeoun, its account deletion guide.
-type DocSource = { name: string; path: string; versions: string[] };
+type UpcomingSource = { date: string; announced: string; notice: string };
+type DocSource = { name: string; path: string; versions: string[]; upcoming?: UpcomingSource };
 type AppSource = { documents: Partial<Record<LegalDocKey, DocSource>>; accountDeletion?: { name: string; path: string; source: string } };
 const APPS: Record<LegalAppKey, AppSource> = LEGAL.apps;
 const source = (app: LegalAppKey, key: LegalDocKey) => APPS[app].documents[key] as DocSource;
@@ -61,9 +74,13 @@ describe('documents.json', () => {
       expect(readdirSync(path.join(CONTENT_DIR, app)).sort())
         .toEqual([ ...legalDocKeys(app), ...(guide ? [ guide.source ] : []) ].sort());
       legalDocKeys(app).forEach((key) => {
+        const { versions, upcoming } = source(app, key);
         const files = readdirSync(path.join(CONTENT_DIR, app, key)).sort();
-        expect(files).toEqual(source(app, key).versions.map((date) => `${date}.md`).sort());
-        source(app, key).versions.forEach((date) => expect(legalContent(app, key, date)).toBeDefined());
+        expect(files).toEqual([ ...scriptListedVersions(source(app, key)).map((date) => `${date}.md`), ...(upcoming ? [ upcoming.notice ] : []) ].sort());
+        versions.forEach((date) => expect(legalContent(app, key, date)).toBeDefined());
+        // Only the announced version carries a notice.
+        versions.forEach((date) => expect(legalContent(app, key, date)?.notice).toBeUndefined());
+        (upcoming ? [ upcoming.date ] : []).forEach((date) => expect(legalContent(app, key, date)?.notice?.length).toBeGreaterThan(0));
       });
     });
     // The content folder holds the apps' folders and the registry and its renderings, nothing else.
@@ -83,6 +100,33 @@ describe('documents.json', () => {
     legalDocKeys('yeoun').forEach((key) => expect(source('yeoun', key).versions).toEqual([ '2026-11-20', '2026-11-10' ]));
     expect(legalContent('yeoun', 'terms', '2026-11-20')?.title).toBe('여운(Yeoun) 이용약관');
     expect(legalContent('yeoun', 'privacy', '2026-11-20')?.title).toBe('여운(Yeoun) 개인정보처리방침');
+  });
+
+  test('the Yeoun privacy policy announces its 2026-12-25 revision (on 2026-12-18); the terms announce none', () => {
+    expect(source('yeoun', 'privacy').upcoming).toEqual({ date: EFFECTIVE, announced: ANNOUNCED, notice: '2026-12-25.notice.md' });
+    expect(source('yeoun', 'terms').upcoming).toBeUndefined();
+    expect(source('nanal', 'privacy').upcoming).toBeUndefined();
+    const revised = legalContent('yeoun', 'privacy', EFFECTIVE);
+    expect(revised?.title).toBe('여운(Yeoun) 개인정보처리방침');
+    expect(revised?.blocks[0]).toBe('<p>시행일: 2026년 12월 25일 (공고일: 2026년 12월 18일)</p>');
+    // The revision itself: calendar access, in the list of what the app touches only when asked.
+    expect(revised?.blocks.join('')).toContain('카메라\u2060·사진\u2060·캘린더 접근은 다음 경우에 한합니다.');
+  });
+
+  test('the notice is the announcement as written: lead, the four changes, and the closing sentences', () => {
+    const notice = legalContent('yeoun', 'privacy', EFFECTIVE)?.notice ?? [];
+    const holder = document.createElement('div');
+    holder.innerHTML = notice.join('');
+    const text = (holder.textContent ?? '').replace(/\u2060/g, '');
+    expect(holder.querySelector('p strong')?.textContent).toBe('[개인정보처리방침 개정 안내]');
+    expect(text).toContain('이 개인정보처리방침은 2026년 12월 25일부터 개정본으로 바뀝니다(2026년 12월 18일 공고).');
+    expect(text).toContain('주요 변경 내용');
+    expect(holder.querySelectorAll('ol > li')).toHaveLength(4);
+    expect(text).toContain('수집하는 개인정보 항목과 서버로 보내는 정보는 늘지 않습니다.');
+    expect(text).toContain('시행일 이후에도 서비스를 계속 이용하면 개정 방침에 동의한 것으로 봅니다.');
+    expect(text).toContain('동의하지 않는 경우 이용을 중단하고 앱의 설정 → 회원 탈퇴에서 탈퇴할 수 있습니다.');
+    // The site carries no developer name outside the officer item (content/legal/README.md).
+    expect(text).not.toContain('김한석');
   });
 
   test('나날 privacy policy: one version, in force since 2026-12-01', () => {
@@ -191,6 +235,67 @@ describe('build checks', () => {
     expect(() => renderDocument('제목 없이 본문만\n', '2026-01-01')).toThrow(/starts with its # title/);
   });
 
+  // buildDocuments with an announced version: document `a` in force since 2026-01-02, `upcoming` as given.
+  const buildUpcoming = (upcoming: Record<string, string>, files: Record<string, string> = {}) => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'legal-'));
+    const legal = { apps: { x: { documents: { a: { versions: [ '2026-01-02' ], upcoming: upcoming as UpcomingSource } } } } };
+    const notice = '**[개정 안내]** 2026년 2월 1일부터 바뀝니다(2026년 1월 20일 공고).\n\n1. 바뀐 점\n';
+    const revised = '# 제목\n\n시행일: 2026년 2월 1일 (공고일: 2026년 1월 20일)\n\n## 제1조\n\n본문\n';
+    const all = { '2026-01-02.md': doc('2026-01-02'), '2026-02-01.md': revised, '2026-02-01.notice.md': notice, ...files };
+    try {
+      mkdirSync(path.join(dir, 'x', 'a'), { recursive: true });
+      Object.entries(all).forEach(([ file, text ]) => {
+        if (text) {
+          writeFileSync(path.join(dir, 'x', 'a', file), text);
+        }
+      });
+      return buildDocuments(dir, legal);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  };
+  const UPCOMING = { date: '2026-02-01', announced: '2026-01-20', notice: '2026-02-01.notice.md' };
+
+  test('an announced version is rendered with its notice, after the version in force', () => {
+    const built = buildUpcoming(UPCOMING);
+    expect(Object.keys(built.x.a)).toEqual([ '2026-02-01', '2026-01-02' ]);
+    expect(built.x.a['2026-02-01']).toMatchObject({ title: '제목', notice: [ expect.stringContaining('<strong>[개정 안내]</strong>'), '<ol><li>바뀐 점</li></ol>' ] });
+    expect(built.x.a['2026-01-02']).not.toHaveProperty('notice');
+  });
+
+  test('an announced version comes after the one in force, announced before it takes effect, with its notice file', () => {
+    expect(() => buildUpcoming({ ...UPCOMING, date: '2026-01-02' })).toThrow(/comes after the version in force/);
+    expect(() => buildUpcoming({ ...UPCOMING, announced: '2026-02-01' })).toThrow(/announced before it takes effect/);
+    expect(() => buildUpcoming({ ...UPCOMING, announced: '2026-13-01' })).toThrow(/not a YYYY-MM-DD date/);
+    expect(() => buildUpcoming({ ...UPCOMING, notice: '2026-02-01.md' })).toThrow(/names its notice/);
+    expect(() => buildUpcoming({ ...UPCOMING, notice: '../notice.md' })).toThrow(/names its notice/);
+    expect(() => buildUpcoming(UPCOMING, { '2026-02-01.notice.md': '' })).toThrow(/x\/a\/ holds .* but legal.json lists .*2026-02-01.notice.md/);
+    expect(() => buildUpcoming(UPCOMING, { '2026-02-01.md': '' })).toThrow(/legal.json lists/);
+  });
+
+  test('the announced version names its announcement date, and its notice names both dates and has no heading', () => {
+    const revised = '# 제목\n\n시행일: 2026년 2월 1일 (공고일: 2026년 1월 19일)\n\n본문\n';
+    expect(() => buildUpcoming(UPCOMING, { '2026-02-01.md': revised }))
+      .toThrow(/x\/a\/2026-02-01.md: .*\(공고일: 2026년 1월 20일\)/);
+    expect(() => buildUpcoming(UPCOMING, { '2026-02-01.notice.md': '2026년 2월 1일부터 바뀝니다.\n' }))
+      .toThrow(/x\/a\/2026-02-01.notice.md: legal: the notice names 2026년 1월 20일/);
+    expect(() => renderNotice('# 안내\n\n2026년 2월 1일, 2026년 1월 20일\n', UPCOMING)).toThrow(/no heading/);
+    expect(() => renderNotice('', UPCOMING)).toThrow(/no heading/);
+    expect(renderDocument('# 제목\n\n시행일: 2026년 2월 1일 (공고일: 2026년 1월 20일)\n', '2026-02-01', '2026-01-20'))
+      .toEqual({ title: '제목', blocks: [ '<p>시행일: 2026년 2월 1일 (공고일: 2026년 1월 20일)</p>' ] });
+  });
+
+  test('from its effective date in Korea, `yarn legal` stops until the announced version is moved into versions', () => {
+    const legal = { apps: { x: { documents: { a: { versions: [ '2026-01-02' ], upcoming: UPCOMING } } } } };
+    expect(() => checkNotYetInForce(legal, '2026-01-31')).not.toThrow();
+    expect(() => checkNotYetInForce(legal, '2026-02-01')).toThrow(/x\/a 2026-02-01 is in force since that day .*put "2026-02-01" at the front of its versions/);
+    expect(() => checkNotYetInForce(legal, '2026-03-01')).toThrow(/in force/);
+    // This repo's own list, on the day of the announcement and the day before the revision takes effect.
+    expect(() => checkNotYetInForce(LEGAL, ANNOUNCED)).not.toThrow();
+    expect(() => checkNotYetInForce(LEGAL, '2026-12-24')).not.toThrow();
+    expect(() => checkNotYetInForce(LEGAL, EFFECTIVE)).toThrow(/yeoun\/privacy 2026-12-25/);
+  });
+
   test('markdown the renderer does not draw stops the build, naming the file and line', () => {
     const quoted = `${doc('2026-01-02')}\n> 인용\n`;
     expect(() => build({ 'a/2026-01-02.md': quoted }, { a: [ '2026-01-02' ] }))
@@ -206,12 +311,25 @@ describe('the page and the build scripts agree', () => {
     [ '포스터·좌석·캐스팅', 'a · b', '·앞' ].forEach((text) => expect(scriptJoinDots(text)).toBe(joinDots(text)));
   });
 
-  test.each(allLegalDocs().map((doc) => [ `${doc.app} ${doc.key}`, doc ] as const))('on the versions of %s: labels and paths', (_name, doc) => {
+  // The build draws the announcement state: the page agrees with it on any day before the effective date.
+  test.each(allLegalDocs(ANNOUNCED).map((doc) => [ `${doc.app} ${doc.key}`, doc ] as const))('on the versions of %s: labels and paths', (_name, doc) => {
     const from = source(doc.app, doc.key);
-    expect(doc.versions.map((version) => version.label)).toEqual(from.versions.map((date) => versionLabel(LEGAL.labels, from, date)));
-    expect(doc.versions.map((version) => version.path)).toEqual(from.versions.map((date) => versionPath(from, date)));
-    expect(legalRoutes().filter((route) => route.app === doc.app && route.key === doc.key).map((route) => route.path))
-      .toEqual(doc.versions.map((version) => version.path));
+    const listed = listedVersions(doc);
+    expect(listed.map((version) => version.label)).toEqual(scriptListedVersions(from).map((date) => versionLabel(LEGAL.labels, from, date)));
+    expect(listed.map((version) => version.path)).toEqual(scriptListedVersions(from).map((date) => versionPath(from, date)));
+    expect(legalRoutes().filter((route) => route.app === doc.app && route.key === doc.key).map((route) => [ route.path, route.current, route.upcoming ]))
+      .toEqual(listed.map((version) => [ version.path, version.current, version.upcoming ]));
+  });
+
+  test('on today in Korea', () => {
+    // 2026-12-24 23:59:59 and 2026-12-25 00:00 in Korea; the test zone is Los Angeles, still the 24th morning.
+    [ '2026-12-24T14:59:59Z', '2026-12-24T15:00:00Z', '2026-12-31T15:00:00Z', '2027-02-28T15:30:00Z' ].forEach((instant) => {
+      const now = new Date(instant);
+      expect(kstIsoToday(now)).toBe(scriptKstIsoToday(now));
+    });
+    expect(kstIsoToday(new Date('2026-12-24T14:59:59Z'))).toBe('2026-12-24');
+    expect(kstIsoToday(new Date('2026-12-24T15:00:00Z'))).toBe('2026-12-25');
+    expect(kstIsoToday(new Date('2027-01-04T15:00:00Z'))).toBe('2027-01-05');
   });
 
   test.each([ 'terms', 'privacy' ] as const)('on the versions of Yeoun %s', (key) => {
@@ -222,7 +340,65 @@ describe('the page and the build scripts agree', () => {
 
   test('on the one version of the 나날 privacy policy, in force at its plain path', () => {
     const doc = legalDoc('nanal', 'privacy');
-    expect(doc.versions).toEqual([ { date: '2026-12-01', label: '2026년 12월 1일 시행 (현행)', path: '/nanal/privacy/', current: true } ]);
+    expect(doc.versions).toEqual([ { date: '2026-12-01', label: '2026년 12월 1일 시행 (현행)', path: '/nanal/privacy/', current: true, upcoming: false } ]);
+    expect(doc.upcoming).toBeUndefined();
+  });
+});
+
+// Which Yeoun privacy policy is in force follows today's date in Korea: the revision announced on 2026-12-18 is the
+// one to come until 2026-12-24 and the one in force from 2026-12-25, before legal.json is changed.
+describe('the announced revision of the Yeoun privacy policy', () => {
+  const rows = (today: string) => {
+    const doc = legalDoc('yeoun', 'privacy', today);
+    return listedVersions(doc).map(({ date, label, path: at, current, upcoming }) => ({ date, label, path: at, current, upcoming }));
+  };
+
+  test.each([ ANNOUNCED, '2026-12-24' ])('on %s it is the version to come, under its date; 2026-11-20 is in force', (today) => {
+    const doc = legalDoc('yeoun', 'privacy', today);
+    expect(doc.upcoming).toEqual({
+      date: EFFECTIVE,
+      label: '2026년 12월 25일 시행 (예정)',
+      path: '/yeoun/privacy/2026-12-25/',
+      current: false,
+      upcoming: true,
+      announced: ANNOUNCED,
+    });
+    expect(doc.versions.map((version) => version.date)).toEqual([ '2026-11-20', '2026-11-10' ]);
+    expect(rows(today)).toEqual([
+      { date: EFFECTIVE, label: '2026년 12월 25일 시행 (예정)', path: '/yeoun/privacy/2026-12-25/', current: false, upcoming: true },
+      { date: '2026-11-20', label: '2026년 11월 20일 시행 (현행)', path: '/yeoun/privacy/', current: true, upcoming: false },
+      { date: '2026-11-10', label: '2026년 11월 10일 시행', path: '/yeoun/privacy/2026-11-10/', current: false, upcoming: false },
+    ]);
+  });
+
+  test.each([ EFFECTIVE, '2027-03-01' ])('from %s it is in force at the plain path, 2026-11-20 under its date, and nothing is announced', (today) => {
+    const doc = legalDoc('yeoun', 'privacy', today);
+    expect(doc.upcoming).toBeUndefined();
+    expect(rows(today)).toEqual([
+      { date: EFFECTIVE, label: '2026년 12월 25일 시행 (현행)', path: '/yeoun/privacy/', current: true, upcoming: false },
+      { date: '2026-11-20', label: '2026년 11월 20일 시행', path: '/yeoun/privacy/2026-11-20/', current: false, upcoming: false },
+      { date: '2026-11-10', label: '2026년 11월 10일 시행', path: '/yeoun/privacy/2026-11-10/', current: false, upcoming: false },
+    ]);
+  });
+
+  test('the terms and 나날\'s policy do not change with the date', () => {
+    [ ANNOUNCED, EFFECTIVE, '2027-03-01' ].forEach((today) => {
+      expect(legalDoc('yeoun', 'terms', today)).toEqual(legalDoc('yeoun', 'terms', ANNOUNCED));
+      expect(legalDoc('nanal', 'privacy', today)).toEqual(legalDoc('nanal', 'privacy', ANNOUNCED));
+    });
+  });
+
+  test('the routes the build serves: the revision under its date now, and the dated path 2026-11-20 moves to', () => {
+    expect(legalRoutes().filter((route) => route.app === 'yeoun' && route.key === 'privacy')).toEqual([
+      { app: 'yeoun', key: 'privacy', date: EFFECTIVE, current: false, upcoming: true, path: '/yeoun/privacy/2026-12-25/' },
+      { app: 'yeoun', key: 'privacy', date: '2026-11-20', current: true, upcoming: false, path: '/yeoun/privacy/' },
+      { app: 'yeoun', key: 'privacy', date: '2026-11-10', current: false, upcoming: false, path: '/yeoun/privacy/2026-11-10/' },
+    ]);
+    expect(handOverRoutes()).toEqual([ { app: 'yeoun', key: 'privacy', date: '2026-11-20', path: '/yeoun/privacy/2026-11-20/' } ]);
+    // Every path the page draws on either side of the effective date is a served route.
+    const served = [ ...legalRoutes(), ...handOverRoutes() ].map((route) => route.path);
+    [ ANNOUNCED, EFFECTIVE ].forEach((today) => listedVersions(legalDoc('yeoun', 'privacy', today))
+      .forEach((version) => expect(served).toContain(version.path)));
   });
 });
 
@@ -239,6 +415,38 @@ describe('served markup', () => {
     expect(root.querySelector('.legal-doc__body')?.innerHTML).toBe(content?.blocks.join(''));
     expect(root.querySelector('.legal__notice')?.getAttribute('role')).toBe('status');
     expect(Boolean(root.querySelector('.legal-notice'))).toBe(!route.current);
+    // The announcement heads only the version in force of a document with a revision to come.
+    expect(Boolean(root.querySelector('.legal-announce'))).toBe(route.current && Boolean(source(route.app as LegalAppKey, route.key as LegalDocKey).upcoming));
+  });
+
+  test('the privacy policy in force carries the announcement above its notice slot, linking to the revision', () => {
+    const root = served('/yeoun/privacy/');
+    const aside = root.querySelector('main > aside.legal-announce');
+    expect(aside?.getAttribute('aria-label')).toBe('개인정보처리방침 개정 안내');
+    expect(aside?.nextElementSibling?.className).toBe('legal__notice');
+    expect(aside?.querySelector('.legal-announce__body')?.innerHTML).toBe(legalContent('yeoun', 'privacy', EFFECTIVE)?.notice?.join(''));
+    expect(Array.from(aside?.querySelectorAll('.legal-announce__more a') ?? []).map((a) => [ a.textContent, a.getAttribute('href') ]))
+      .toEqual([ [ '개정본 보기', '/yeoun/privacy/2026-12-25/' ] ]);
+    expect(root.querySelector('.legal-notice')).toBeNull();
+    // Not on the terms, an earlier version, or the revision itself.
+    [ '/yeoun/terms/', '/yeoun/privacy/2026-11-10/', '/yeoun/privacy/2026-12-25/', '/nanal/privacy/' ]
+      .forEach((route) => expect({ route, announced: Boolean(served(route).querySelector('.legal-announce')) }).toEqual({ route, announced: false }));
+  });
+
+  test('the revision says it is the version to come, from when, and links to the version in force', () => {
+    const root = served('/yeoun/privacy/2026-12-25/');
+    expect(root.querySelector('.legal-notice')?.textContent).toBe(
+      '시행 예정 판입니다. 2026년 12월 25일부터 시행하는 개정본이에요. 그 전까지는 2026년 11월 20일부터 시행하고 있는 현행 개인정보처리방침이 적용돼요. 현행 개인정보처리방침 보기',
+    );
+    expect(root.querySelector('.legal-notice a')?.getAttribute('href')).toBe('/yeoun/privacy/');
+    expect(Array.from(root.querySelectorAll('.legal-doc__versions a')).map((a) => [ a.textContent, a.getAttribute('href'), a.getAttribute('aria-current') ])).toEqual([
+      [ '2026년 12월 25일 시행 (예정)', '/yeoun/privacy/2026-12-25/', 'page' ],
+      [ '2026년 11월 20일 시행 (현행)', '/yeoun/privacy/', null ],
+      [ '2026년 11월 10일 시행', '/yeoun/privacy/2026-11-10/', null ],
+    ]);
+    expect(root.querySelector('.legal-doc__body p')?.textContent).toBe('시행일: 2026년 12월 25일 (공고일: 2026년 12월 18일)');
+    // The dated path of the version in force holds no document in the build: the page draws it from the 25th.
+    expect(staticMarkup('/yeoun/privacy/2026-11-20/')).toBe('');
   });
 
   test('lists the versions as links, the one shown marked as the current page', () => {

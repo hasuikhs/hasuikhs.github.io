@@ -41,6 +41,67 @@
   text-underline-offset: 3px;
 }
 
+/* A revision announced and not yet in force (legal.json `upcoming`): its notice heads the version in force until the
+   effective date. The same card as the notice above, in the site's own colours on every app. */
+.legal-announce {
+  margin-bottom: 28px;
+  padding: 16px 18px;
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--brand);
+  border-radius: 10px;
+  background: var(--paper-deep);
+  color: var(--fg-80);
+  font-size: 15px;
+  line-height: 1.65;
+  overflow-wrap: break-word;
+}
+
+.legal-announce__body > * + * {
+  margin-top: 10px;
+}
+
+.legal-announce strong {
+  color: var(--fg);
+  font-weight: 700;
+}
+
+/* '주요 변경 내용': the line that names the list under it. */
+.legal-announce__body p:has(+ ol) {
+  margin-top: 14px;
+  color: var(--fg);
+  font-weight: 600;
+}
+
+.legal-announce__body p:has(+ ol) + ol {
+  margin-top: 6px;
+}
+
+.legal-announce ol {
+  padding-left: 1.4em;
+  list-style: decimal;
+}
+
+.legal-announce ol > li::marker {
+  color: var(--fg-60);
+  font-variant-numeric: tabular-nums;
+}
+
+.legal-announce li + li {
+  margin-top: 6px;
+}
+
+.legal-announce__more {
+  margin-top: 6px;
+}
+
+.legal-announce__more a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  font-weight: 600;
+  text-underline-offset: 3px;
+}
+
 .legal-doc__title {
   color: var(--fg);
   font: 700 clamp(26px, 4.2vw, 34px) / 1.3 var(--sans);

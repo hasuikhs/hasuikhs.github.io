@@ -7,13 +7,23 @@ import { MemoryRouter, useLocation } from 'react-router-dom';
 import App from '../App';
 import { YEOUN } from '../data/apps';
 import PAGE_META from '../data/pageMeta.json';
-import { allLegalDocs, legalContent as anyContent, legalDoc as anyDoc, legalDocKeys } from '../lib/legal';
+import { allLegalDocs, legalContent as anyContent, legalDoc as anyDoc, legalDocKeys, listedVersions } from '../lib/legal';
 import type { LegalAppKey, LegalDocKey } from '../lib/legal';
 import { legalRoutes, staticMarkup } from '../../scripts/legal-docs';
 
+// Which version is in force follows today's date in Korea (lib/legal legalDoc): the Yeoun privacy policy's revision,
+// announced on 2026-12-18, takes effect on 2026-12-25. Every test runs on the day it was announced unless it says
+// otherwise (setNow), whatever the machine's own date.
+const TODAY = '2026-12-18';
+const ANNOUNCED_AT = new Date('2026-12-18T12:00:00+09:00');
+const setNow = (instant: Date) => {
+  jest.useFakeTimers('modern');
+  jest.setSystemTime(instant);
+};
+
 // Yeoun's two documents (the describe block below); 나날's privacy policy has its own block further down.
 const LEGAL_DOC_KEYS = legalDocKeys('yeoun');
-const legalDoc = (key: LegalDocKey) => anyDoc('yeoun', key);
+const legalDoc = (key: LegalDocKey) => anyDoc('yeoun', key, TODAY);
 const legalContent = (key: LegalDocKey, date: string) => anyContent('yeoun', key, date);
 
 function LocationProbe() {
@@ -50,10 +60,12 @@ const canonical = (node: Node): string => {
 // A link opens the next page at the top (App ScrollToTop); jsdom has no scrolling.
 beforeEach(() => {
   jest.spyOn(window, 'scrollTo').mockImplementation(() => undefined);
+  setNow(ANNOUNCED_AT);
 });
 
 afterEach(() => {
   jest.restoreAllMocks();
+  jest.useRealTimers();
 });
 
 const NAMES = { terms: '이용약관', privacy: '개인정보처리방침' } as const;
@@ -70,12 +82,17 @@ describe.each(LEGAL_DOC_KEYS)('%s', (key) => {
   const [ current, previous ] = doc.versions;
   const other = legalDoc(key === 'terms' ? 'privacy' : 'terms');
   const title = legalContent(key, current.date)?.title ?? '';
+  // The privacy policy also lists its revision to come, first (newest first); the terms have none.
+  const toCome = (shown: string) => (key === 'privacy'
+    ? [ [ '2026년 12월 25일 시행 (예정)', '/yeoun/privacy/2026-12-25/', shown === '/yeoun/privacy/2026-12-25/' ? 'page' : null ] ]
+    : []);
 
   test('the plain path shows the version in force, with or without the trailing slash', () => {
     [ doc.path, doc.path.replace(/\/$/, '') ].forEach((path) => {
       const { unmount } = renderAt(path);
       expect(screen.getByRole('heading', { level: 1, name: title })).toBeInTheDocument();
       expect(versionLinks()).toEqual([
+        ...toCome(current.path),
         [ '2026년 11월 20일 시행 (현행)', current.path, 'page' ],
         [ '2026년 11월 10일 시행', previous.path, null ],
       ]);
@@ -100,6 +117,7 @@ describe.each(LEGAL_DOC_KEYS)('%s', (key) => {
     const heading = within(main).getByRole('heading', { level: 1 });
     expect(notice.compareDocumentPosition(heading) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(versionLinks()).toEqual([
+      ...toCome(previous.path),
       [ '2026년 11월 20일 시행 (현행)', current.path, null ],
       [ '2026년 11월 10일 시행', previous.path, 'page' ],
     ]);
@@ -114,7 +132,9 @@ describe.each(LEGAL_DOC_KEYS)('%s', (key) => {
     expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
     expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
     const group = screen.getByRole('group', { name: '시행일' });
-    const [ toCurrent, toPrevious ] = within(group).getAllByRole('link');
+    const links = within(group).getAllByRole('link');
+    const toCurrent = within(group).getByRole('link', { name: '2026년 11월 20일 시행 (현행)' });
+    const toPrevious = within(group).getByRole('link', { name: '2026년 11월 10일 시행' });
 
     toCurrent.focus();
     fireEvent.keyDown(toCurrent, { key: 'ArrowDown' });
@@ -127,7 +147,7 @@ describe.each(LEGAL_DOC_KEYS)('%s', (key) => {
     expect(screen.getByText('이전 판입니다.')).toBeInTheDocument();
     expect(screen.getByRole('main')).toHaveTextContent('시행일: 2026년 11월 10일');
     // Same elements, the clicked one still focused and now the current page: the page stays mounted.
-    expect(within(screen.getByRole('group', { name: '시행일' })).getAllByRole('link')).toEqual([ toCurrent, toPrevious ]);
+    expect(within(screen.getByRole('group', { name: '시행일' })).getAllByRole('link')).toEqual(links);
     expect(toPrevious).toHaveFocus();
     expect(toPrevious).toHaveAttribute('aria-current', 'page');
     expect(toCurrent).not.toHaveAttribute('aria-current');
@@ -257,7 +277,7 @@ test('the footer opens the documents in place, on every page, and nothing links 
 
 test('the legal pages draw no app version number and no developer handle', () => {
   const version = /(^|[^\d.])\d{1,2}\.\d{1,2}\.\d{1,3}(?![\d.])|버전 ?\d|새 버전/;
-  allLegalDocs().flatMap((doc) => doc.versions).forEach(({ path }) => {
+  allLegalDocs(TODAY).flatMap(listedVersions).forEach(({ path }) => {
     const { unmount } = renderAt(path);
     expect(document.body.textContent).not.toMatch(version);
     expect(document.body.textContent).not.toMatch(/khasui|1인 개발자/);
@@ -285,7 +305,7 @@ test.each(legalRoutes().map((route) => [ route.path, route ] as const))(
 // Section 11 in Yeoun's policy, 12 in 나날's (which adds one on the ad SDK's automatic collection).
 const OFFICER_HEADINGS: Record<LegalAppKey, string> = { yeoun: '<h2>11. 개인정보 보호책임자</h2>', nanal: '<h2>12. 개인정보 보호책임자</h2>' };
 
-test.each(allLegalDocs().filter((doc) => doc.key === 'privacy').flatMap((doc) => doc.versions.map((version) => [ doc.app, version.date ] as const)))(
+test.each(allLegalDocs(TODAY).filter((doc) => doc.key === 'privacy').flatMap((doc) => listedVersions(doc).map((version) => [ doc.app, version.date ] as const)))(
   'in the %s privacy policy of %s the name is the officer, the list right under its heading',
   (app, date) => {
     const blocks = anyContent(app, 'privacy', date)?.blocks ?? [];
@@ -303,6 +323,168 @@ test("the developer's name is on no other page, title or description", () => {
     unmount();
   });
   expect(countIn(JSON.stringify(PAGE_META))).toBe(0);
+});
+
+// The Yeoun privacy policy's revision (legal.json `upcoming`): announced on 2026-12-18 above the version in force,
+// served under its date, and in force from 2026-12-25 in Korea, when the page takes it for the version in force
+// without a new build.
+describe('the announced revision of the Yeoun privacy policy', () => {
+  const PATH = '/yeoun/privacy/';
+  const REVISION = '/yeoun/privacy/2026-12-25/';
+  const REPLACED = '/yeoun/privacy/2026-11-20/';
+  const EARLIER = '/yeoun/privacy/2026-11-10/';
+  const EFFECTIVE_AT = new Date('2026-12-25T00:00:00+09:00');
+  const announcement = () => screen.queryByRole('complementary', { name: '개인정보처리방침 개정 안내' });
+  const textOf = (node: Element | null) => (node?.textContent ?? '').replace(/\u2060/g, '');
+
+  test.each([
+    [ 'the day it was announced', ANNOUNCED_AT ],
+    [ 'the last second before it takes effect in Korea', new Date('2026-12-24T23:59:59+09:00') ],
+  ])('on %s the version in force opens with the announcement, the revision linked', (_when, instant) => {
+    setNow(instant);
+    renderAt(PATH);
+    const aside = announcement() as HTMLElement;
+    expect(aside).toBeInTheDocument();
+    expect(within(aside).getByText('[개인정보처리방침 개정 안내]').tagName).toBe('STRONG');
+    expect(textOf(aside)).toContain('이 개인정보처리방침은 2026년 12월 25일부터 개정본으로 바뀝니다(2026년 12월 18일 공고).');
+    expect(textOf(aside)).toContain('주요 변경 내용');
+    expect(within(aside).getAllByRole('listitem')).toHaveLength(4);
+    expect(textOf(aside)).toContain('수집하는 개인정보 항목과 서버로 보내는 정보는 늘지 않습니다.');
+    expect(textOf(aside)).toContain('시행일 이후에도 서비스를 계속 이용하면 개정 방침에 동의한 것으로 봅니다.');
+    expect(within(aside).getAllByRole('link').map((link) => [ link.textContent, link.getAttribute('href') ]))
+      .toEqual([ [ '개정본 보기', REVISION ] ]);
+    // First in the page, outside the status slot (switching versions does not read it out again).
+    const main = screen.getByRole('main');
+    const status = within(main).getByRole('status');
+    expect(aside.compareDocumentPosition(status) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(status).not.toContainElement(aside);
+    expect(status).toBeEmptyDOMElement();
+    expect(main).toHaveTextContent('시행일: 2026년 11월 20일 (공고일: 2026년 11월 13일)');
+    expect(versionLinks()).toEqual([
+      [ '2026년 12월 25일 시행 (예정)', REVISION, null ],
+      [ '2026년 11월 20일 시행 (현행)', PATH, 'page' ],
+      [ '2026년 11월 10일 시행', EARLIER, null ],
+    ]);
+    expect(document.title).toBe('여운 개인정보처리방침');
+  });
+
+  test("'개정본 보기' opens the revision, which says from when it applies and links back to the version in force", () => {
+    renderAt(PATH);
+    fireEvent.click(within(announcement() as HTMLElement).getByRole('link', { name: '개정본 보기' }));
+    expect(locationNow()).toBe(REVISION);
+    expect(announcement()).not.toBeInTheDocument();
+    const main = screen.getByRole('main');
+    const notice = within(main).getByRole('status');
+    expect(notice).toHaveTextContent(
+      '시행 예정 판입니다. 2026년 12월 25일부터 시행하는 개정본이에요. 그 전까지는 2026년 11월 20일부터 시행하고 있는 현행 개인정보처리방침이 적용돼요. 현행 개인정보처리방침 보기',
+    );
+    expect(within(notice).getByText('시행 예정 판입니다.').tagName).toBe('STRONG');
+    expect(main).toHaveTextContent('시행일: 2026년 12월 25일 (공고일: 2026년 12월 18일)');
+    expect(main).toHaveTextContent('캘린더 권한 철회');
+    expect(versionLinks()).toEqual([
+      [ '2026년 12월 25일 시행 (예정)', REVISION, 'page' ],
+      [ '2026년 11월 20일 시행 (현행)', PATH, null ],
+      [ '2026년 11월 10일 시행', EARLIER, null ],
+    ]);
+    expect(document.title).toBe(metaTitle(REVISION));
+    expect(document.title).toBe('여운 개인정보처리방침 (2026년 12월 25일 시행 예정)');
+
+    fireEvent.click(within(notice).getByRole('link', { name: '현행 개인정보처리방침 보기' }));
+    expect(locationNow()).toBe(PATH);
+    expect(announcement()).toBeInTheDocument();
+  });
+
+  test.each([ PATH, REVISION ])('the page draws the same main as the served HTML: %s', (path) => {
+    renderAt(path);
+    const holder = document.createElement('div');
+    holder.innerHTML = staticMarkup(path);
+    expect(canonical(screen.getByRole('main'))).toBe(canonical(within(holder).getByRole('main')));
+  });
+
+  test('until then the version in force under its own date goes to the plain path', () => {
+    renderAt(REPLACED);
+    expect(locationNow()).toBe(PATH);
+    expect(announcement()).toBeInTheDocument();
+  });
+
+  test('only the privacy policy in force carries it: not an earlier version, the terms, or 나날\'s policy', () => {
+    [ EARLIER, '/yeoun/terms/', '/yeoun/terms/2026-11-10/', '/nanal/privacy/' ].forEach((path) => {
+      const { unmount } = renderAt(path);
+      expect({ path, announced: Boolean(announcement()) }).toEqual({ path, announced: false });
+      expect(screen.queryByRole('link', { name: '개정본 보기' })).not.toBeInTheDocument();
+      unmount();
+    });
+    document.documentElement.removeAttribute('data-app');
+  });
+
+  test("is drawn in the site's colours, like the notice", () => {
+    const css = readFileSync(path.join(__dirname, '..', 'styles', 'legal.css'), 'utf8');
+    const rule = css.match(/\.legal-announce \{[^}]*\}/)?.[0] ?? '';
+    expect(rule).toMatch(/border-left: 3px solid var\(--brand\);/);
+    expect(rule).toMatch(/background: var\(--paper-deep\);/);
+    expect(css).not.toMatch(/nanal/i);
+  });
+
+  // The page takes the revision for the version in force from its effective date in Korea; legal.json and the
+  // served HTML still hold the announcement until the version is moved (content/legal/README.md).
+  describe('from 2026-12-25 00:00 in Korea, before anyone redeploys', () => {
+    beforeEach(() => setNow(EFFECTIVE_AT));
+
+    test('the plain path shows the revision as the version in force, with no announcement', () => {
+      renderAt(PATH);
+      expect(announcement()).not.toBeInTheDocument();
+      const main = screen.getByRole('main');
+      expect(within(main).getByRole('status')).toBeEmptyDOMElement();
+      expect(main).toHaveTextContent('시행일: 2026년 12월 25일 (공고일: 2026년 12월 18일)');
+      expect(main).toHaveTextContent('캘린더 권한 철회');
+      expect(versionLinks()).toEqual([
+        [ '2026년 12월 25일 시행 (현행)', PATH, 'page' ],
+        [ '2026년 11월 20일 시행', REPLACED, null ],
+        [ '2026년 11월 10일 시행', EARLIER, null ],
+      ]);
+      expect(document.title).toBe('여운 개인정보처리방침');
+    });
+
+    test('the version it replaced is an earlier version under its date, with its own title', () => {
+      renderAt(REPLACED);
+      expect(locationNow()).toBe(REPLACED);
+      expect(announcement()).not.toBeInTheDocument();
+      const notice = within(screen.getByRole('main')).getByRole('status');
+      expect(notice).toHaveTextContent('이전 판입니다. 현행 개인정보처리방침은 2026년 12월 25일부터 시행하고 있어요. 현행 개인정보처리방침 보기');
+      expect(within(notice).getByRole('link', { name: '현행 개인정보처리방침 보기' })).toHaveAttribute('href', PATH);
+      expect(screen.getByRole('main')).toHaveTextContent('시행일: 2026년 11월 20일 (공고일: 2026년 11월 13일)');
+      expect(versionLinks()).toEqual([
+        [ '2026년 12월 25일 시행 (현행)', PATH, null ],
+        [ '2026년 11월 20일 시행', REPLACED, 'page' ],
+        [ '2026년 11월 10일 시행', EARLIER, null ],
+      ]);
+      expect(document.title).toBe(metaTitle(REPLACED));
+      expect(document.title).toBe('여운 개인정보처리방침 (2026년 11월 20일 시행)');
+    });
+
+    test('the revision under its own date goes to the plain path', () => {
+      renderAt(REVISION);
+      expect(locationNow()).toBe(PATH);
+      expect(screen.getByRole('main')).toHaveTextContent('시행일: 2026년 12월 25일');
+    });
+
+    test("the developer's name still shows once on each version", () => {
+      [ PATH, REPLACED, EARLIER ].forEach((path) => {
+        const { unmount } = renderAt(path);
+        expect({ path, page: countIn(document.body.textContent) }).toEqual({ path, page: 1 });
+        unmount();
+      });
+    });
+
+    test('the terms are as before', () => {
+      renderAt('/yeoun/terms/');
+      expect(announcement()).not.toBeInTheDocument();
+      expect(versionLinks()).toEqual([
+        [ '2026년 11월 20일 시행 (현행)', '/yeoun/terms/', 'page' ],
+        [ '2026년 11월 10일 시행', '/yeoun/terms/2026-11-10/', null ],
+      ]);
+    });
+  });
 });
 
 // 나날's privacy policy (src/content/legal/nanal/privacy): the same page as Yeoun's documents, for an app with one

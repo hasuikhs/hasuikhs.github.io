@@ -3,11 +3,12 @@ import path from 'path';
 
 // Aliased: the testing-library lint rules take any `render*` call for a component render.
 import { parse, renderMarkdown as markdownHtml } from '../../scripts/markdown';
-import { allLegalDocs } from './legal';
+import { legalRoutes } from '../../scripts/legal-docs';
 
 const CONTENT = path.join(__dirname, '..', 'content', 'legal');
-// Every version of every app's documents ('yeoun/terms/2026-11-20.md', ..., 'nanal/privacy/2026-12-01.md').
-const FILES = allLegalDocs().flatMap((doc) => doc.versions.map((version) => `${doc.app}/${doc.key}/${version.date}.md`));
+// Every version of every app's documents, an announced one included ('yeoun/terms/2026-11-20.md', ...,
+// 'nanal/privacy/2026-12-01.md'): as legal.json lists them, whatever today's date.
+const FILES = legalRoutes().map((route) => `${route.app}/${route.key}/${route.date}.md`);
 const read = (file: string) => readFileSync(path.join(CONTENT, file), 'utf8');
 
 // The rendered blocks as a DOM, to count and read them the way a browser does.
@@ -35,6 +36,7 @@ test('covers Yeoun\'s two documents in two versions each and 나날\'s privacy p
   expect(FILES).toEqual([
     'yeoun/terms/2026-11-20.md',
     'yeoun/terms/2026-11-10.md',
+    'yeoun/privacy/2026-12-25.md',
     'yeoun/privacy/2026-11-20.md',
     'yeoun/privacy/2026-11-10.md',
     'nanal/privacy/2026-12-01.md',
@@ -97,6 +99,30 @@ describe.each(FILES)('%s', (file) => {
   test('the parse is all headings, paragraphs, lists and tables', () => {
     const types = new Set(parse(source).map((block: { type: string }) => block.type));
     types.forEach((type) => expect([ 'heading', 'paragraph', 'list', 'table' ]).toContain(type));
+  });
+});
+
+// The notice of the announced privacy policy (yeoun/privacy/2026-12-25.notice.md): paragraphs and one numbered list.
+describe('the announcement notice', () => {
+  const source = read('yeoun/privacy/2026-12-25.notice.md');
+  const root = dom(markdownHtml(source));
+  const text = root.textContent ?? '';
+
+  test('is its lead in bold, the four changes as a numbered list and the closing paragraphs, with no heading', () => {
+    expect(root.querySelectorAll('h1, h2, h3')).toHaveLength(0);
+    expect(Array.from(root.querySelectorAll('strong')).map((el) => el.textContent)).toEqual([ '[개인정보처리방침 개정 안내]' ]);
+    expect(root.querySelectorAll('ol > li')).toHaveLength(4);
+    expect(root.querySelectorAll('ul')).toHaveLength(0);
+    expect(text).not.toContain('**');
+  });
+
+  test('every line of the source reads in full, in order', () => {
+    let from = 0;
+    linesOf(source).filter((line) => line.trim() !== '').flatMap(plainParts).forEach((part) => {
+      const at = text.indexOf(part, from);
+      expect({ part, found: at >= 0 }).toEqual({ part, found: true });
+      from = at + part.length;
+    });
   });
 });
 

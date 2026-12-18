@@ -5,9 +5,55 @@ import SiteFooter from '../components/SiteFooter';
 import SiteHeader from '../components/SiteHeader';
 import { SITE, appOf } from '../data/apps';
 import useDocumentTitle from '../hooks/useDocumentTitle';
-import { LEGAL_LABELS, fill, formatDate, legalApp, legalContent, legalDoc, legalDocKeys, pageTitleOf } from '../lib/legal';
+import {
+  LEGAL_LABELS,
+  fill,
+  formatDate,
+  legalApp,
+  legalContent,
+  legalDoc,
+  legalDocKeys,
+  listedVersions,
+  pageTitleOf,
+} from '../lib/legal';
 import type { LegalAppKey, LegalDoc, LegalDocKey, LegalVersion } from '../lib/legal';
 import NotFound from './NotFound';
+
+type LegalNoticeProps = {
+  strong: string;
+  detail: string;
+  doc: LegalDoc;
+};
+
+// The line heading an earlier version or the one to come, with a link to the version in force.
+function LegalNotice({ strong, detail, doc }: LegalNoticeProps) {
+  return (
+    <p className="legal-notice">
+      <strong>{ strong }</strong>{ ' ' }
+      <span>{ detail }</span>{ ' ' }
+      <Link to={ doc.path }>{ fill(LEGAL_LABELS.toCurrent, { name: doc.name }) }</Link>
+    </p>
+  );
+}
+
+// A revision announced and not yet in force: its notice as written (content/legal/<app>/<doc>/<date>.notice.md,
+// rendered at build time) above the version in force, and a link to it. The page drops it on the effective date
+// (lib/legal legalDoc). Outside the status region, so switching versions does not read it out again.
+function LegalAnnouncement({ doc }: { doc: LegalDoc }) {
+  const { upcoming } = doc;
+  const notice = upcoming && legalContent(doc.app, doc.key, upcoming.date)?.notice;
+  if (!upcoming || !notice) {
+    return null;
+  }
+  return (
+    <aside className="legal-announce" aria-label={ fill(LEGAL_LABELS.announcement, { name: doc.name }) }>
+      <div className="legal-announce__body" dangerouslySetInnerHTML={ { __html: notice.join('') } } />
+      <p className="legal-announce__more">
+        <Link to={ upcoming.path }>{ fill(LEGAL_LABELS.toUpcoming, { name: doc.name }) }</Link>
+      </p>
+    </aside>
+  );
+}
 
 type LegalPageProps = {
   doc: LegalDoc;
@@ -37,13 +83,21 @@ function LegalPage({ doc, version, title, html }: LegalPageProps) {
         className="site-header--text"
       />
       <main id="main" className="container legal">
+        { version.current && <LegalAnnouncement doc={ doc } /> }
         <div className="legal__notice" role="status">
-          { !version.current && (
-            <p className="legal-notice">
-              <strong>{ LEGAL_LABELS.previous }</strong>{ ' ' }
-              <span>{ fill(LEGAL_LABELS.previousDetail, { name: doc.name, date: formatDate(current.date) }) }</span>{ ' ' }
-              <Link to={ current.path }>{ fill(LEGAL_LABELS.toCurrent, { name: doc.name }) }</Link>
-            </p>
+          { version.upcoming && (
+            <LegalNotice
+              doc={ doc }
+              strong={ LEGAL_LABELS.upcomingNotice }
+              detail={ fill(LEGAL_LABELS.upcomingDetail, { date: formatDate(version.date), current: formatDate(current.date), name: doc.name }) }
+            />
+          ) }
+          { !version.current && !version.upcoming && (
+            <LegalNotice
+              doc={ doc }
+              strong={ LEGAL_LABELS.previous }
+              detail={ fill(LEGAL_LABELS.previousDetail, { name: doc.name, date: formatDate(current.date) }) }
+            />
           ) }
         </div>
         <article className="legal-doc">
@@ -54,7 +108,7 @@ function LegalPage({ doc, version, title, html }: LegalPageProps) {
             <div className="legal-doc__versions" role="group" aria-labelledby="legal-versions-label">
               <span className="legal-doc__label" id="legal-versions-label">{ LEGAL_LABELS.version }</span>
               <span className="legal-doc__version-links">
-                { doc.versions.map((option) => (
+                { listedVersions(doc).map((option) => (
                   <Link
                     key={ option.date }
                     to={ option.path }
@@ -87,8 +141,10 @@ type LegalProps = {
   doc: LegalDocKey;
 };
 
-// /yeoun/terms/ is the version in force, /yeoun/terms/2026-11-10/ an earlier one. The newest version's own date
-// goes to the plain path; a date that is not a version is not found.
+// /yeoun/terms/ is the version in force, /yeoun/terms/2026-11-10/ an earlier one, /yeoun/privacy/2026-12-25/ one
+// announced and not yet in force. The version in force under its own date goes to the plain path; a date that is
+// not a version is not found. Which version is in force follows today's date in Korea (lib/legal legalDoc), so an
+// announced version takes over the plain path on its effective date without a new build.
 function Legal({ app: appKey, doc: key }: LegalProps) {
   const { version: date } = useParams();
   const doc = legalDoc(appKey, key);
@@ -96,7 +152,7 @@ function Legal({ app: appKey, doc: key }: LegalProps) {
   if (date === current.date) {
     return <Navigate to={ current.path } replace />;
   }
-  const version = date === undefined ? current : doc.versions.find((candidate) => candidate.date === date);
+  const version = date === undefined ? current : listedVersions(doc).find((candidate) => candidate.date === date);
   const content = version && legalContent(appKey, key, version.date);
   if (!version || !content) {
     return <NotFound />;

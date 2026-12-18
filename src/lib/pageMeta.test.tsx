@@ -13,8 +13,8 @@ import SITE_ICONS from '../data/siteIcons.json';
 // Aliased: the testing-library lint rules take any `render*` call for a component render.
 import { iconHref, metaTags, renderPage as pageHtml } from '../../scripts/page-meta';
 import { writeRoutes } from '../../scripts/copy-routes';
-import { legalRoutes, staticMarkup } from '../../scripts/legal-docs';
-import { accountDeletionContent as guideOf, allLegalDocs, formatDate, legalApp, legalContent } from './legal';
+import { handOverRoutes, legalRoutes, staticMarkup } from '../../scripts/legal-docs';
+import { accountDeletionContent as guideOf, allLegalDocs, formatDate, legalApp, legalContent, listedVersions } from './legal';
 import type { LegalAppKey, LegalDocKey } from './legal';
 
 const accountDeletionContent = guideOf('yeoun') as NonNullable<ReturnType<typeof guideOf>>;
@@ -402,15 +402,18 @@ describe('tab icons', () => {
 });
 
 describe('legal documents', () => {
-  type Route = { app: LegalAppKey; key: LegalDocKey; date: string; current: boolean; path: string };
+  type Route = { app: LegalAppKey; key: LegalDocKey; date: string; current: boolean; upcoming: boolean; path: string };
   const ROUTES = legalRoutes() as Route[];
+  // The dated path the version in force moves to once an announced version takes effect (served as the plain shell).
+  const HAND_OVER = handOverRoutes() as Omit<Route, 'current' | 'upcoming'>[];
   const pageAt = (sitePath: string) => Object.values(PAGES).find((page) => page.path === sitePath);
   const NAMES: Record<LegalDocKey, string> = { terms: '이용약관', privacy: '개인정보처리방침' };
 
-  test('the routes: each document in force at its plain path, the earlier version under its date', () => {
+  test('the routes: each document in force at its plain path, the earlier version and an announced one under its date', () => {
     expect(ROUTES.map((route) => route.path)).toEqual([
       '/yeoun/terms/',
       '/yeoun/terms/2026-11-10/',
+      '/yeoun/privacy/2026-12-25/',
       '/yeoun/privacy/',
       '/yeoun/privacy/2026-11-10/',
       '/nanal/privacy/',
@@ -424,10 +427,28 @@ describe('legal documents', () => {
       expect(page?.file).toBe(`${route.path.slice(1)}index.html`);
       expect(Boolean(page?.noindex)).toBe(!route.current);
     });
-    // No page claims a document path that is not a version (one left behind after a version was removed).
+    // No page claims a document path that is not a version (one left behind after a version was removed), other
+    // than the dated path the version in force moves to when an announced one takes effect.
     Object.values(PAGES)
       .filter((page) => page.path && /^\/(yeoun|nanal)\/(terms|privacy)\//.test(page.path))
-      .forEach((page) => expect(ROUTES.map((route) => route.path)).toContain(page.path));
+      .forEach((page) => expect([ ...ROUTES, ...HAND_OVER ].map((route) => route.path)).toContain(page.path));
+  });
+
+  test('the dated path the version in force moves to is served now, noindex, as the plain shell', () => {
+    expect(HAND_OVER.map((route) => route.path)).toEqual([ '/yeoun/privacy/2026-11-20/' ]);
+    HAND_OVER.forEach((route) => {
+      const page = pageAt(route.path) as Page;
+      expect(page).toMatchObject({
+        file: 'yeoun/privacy/2026-11-20/index.html',
+        title: '여운 개인정보처리방침 (2026년 11월 20일 시행)',
+        description: '2026년 11월 20일부터 시행한 여운 개인정보처리방침의 이전 판이에요.',
+        noindex: true,
+      });
+      expect(staticMarkup(route.path)).toBe('');
+      const html = pageHtml(SHELL, page, undefined, staticMarkup(route.path));
+      expect(html).toContain('<div id="root"></div>');
+      expect(metaValues(html, 'robots')).toEqual([ 'noindex' ]);
+    });
   });
 
   test('titles name the document, an earlier version with its date; the one in force gives its date in the description', () => {
@@ -435,9 +456,12 @@ describe('legal documents', () => {
       const page = pageAt(route.path) as Page;
       const date = formatDate(route.date);
       const app = legalApp(route.app).name;
-      const expected = route.current
-        ? { title: `${app} ${NAMES[route.key]}`, description: new RegExp(`^${date}부터 시행하는 ${app} ${NAMES[route.key]}이에요`) }
-        : { title: `${app} ${NAMES[route.key]} (${date} 시행)`, description: new RegExp(`^${date}부터 시행한 ${app} ${NAMES[route.key]}의 이전 판이에요`) };
+      let expected = { title: `${app} ${NAMES[route.key]} (${date} 시행)`, description: new RegExp(`^${date}부터 시행한 ${app} ${NAMES[route.key]}의 이전 판이에요`) };
+      if (route.current) {
+        expected = { title: `${app} ${NAMES[route.key]}`, description: new RegExp(`^${date}부터 시행하는 ${app} ${NAMES[route.key]}이에요`) };
+      } else if (route.upcoming) {
+        expected = { title: `${app} ${NAMES[route.key]} (${date} 시행 예정)`, description: new RegExp(`^${date}부터 시행하는 ${app} ${NAMES[route.key]} 개정본이에요`) };
+      }
       expect(page.title).toBe(expected.title);
       expect(page.description).toMatch(expected.description);
       expect(page.description).not.toMatch(/khasui|김한석/);
@@ -459,7 +483,8 @@ describe('legal documents', () => {
     expect(html).toContain(`<h1 class="legal-doc__title">${content?.title}</h1>`);
     expect(html).toContain(content?.blocks.join(''));
     expect(html).not.toContain('<noscript>');
-    expect(html.includes('이전 판입니다.')).toBe(!route.current);
+    expect(html.includes('이전 판입니다.')).toBe(!route.current && !route.upcoming);
+    expect(html.includes('시행 예정 판입니다.')).toBe(route.upcoming);
   });
 
   test('rendering a document page again replaces the document instead of adding a second one', () => {
@@ -480,7 +505,7 @@ describe('legal documents', () => {
         expect(html).toContain(legalContent(route.app, route.key, route.date)?.blocks.join(''));
         expect(titlesOf(html)).toEqual([ pageAt(route.path)?.title ]);
       });
-      [ 'index.html', 'yeoun/index.html', 'nanal/index.html', '404.html' ].forEach((file) => {
+      [ 'index.html', 'yeoun/index.html', 'nanal/index.html', '404.html', 'yeoun/privacy/2026-11-20/index.html' ].forEach((file) => {
         const html = readFileSync(path.join(dir, file), 'utf8');
         expect(html).toContain('<div id="root"></div>');
         expect(html).toContain('<noscript>');
@@ -490,9 +515,12 @@ describe('legal documents', () => {
     }
   });
 
-  test('a page for every version keeps legalDoc and pageMeta.json in step', () => {
-    allLegalDocs().forEach((doc) => {
-      doc.versions.forEach((version) => expect(pageAt(version.path)).toBeDefined());
+  test('a page for every version keeps legalDoc and pageMeta.json in step, before and after an announced version takes effect', () => {
+    [ '2026-12-18', '2026-12-25' ].forEach((today) => {
+      allLegalDocs(today).forEach((doc) => {
+        listedVersions(doc).forEach((version) => expect({ today, path: version.path, found: Boolean(pageAt(version.path)) })
+          .toEqual({ today, path: version.path, found: true }));
+      });
     });
   });
 

@@ -6,7 +6,12 @@
     "previous": "이전 판입니다.",
     "previousDetail": "현행 {name}은 {date}부터 시행하고 있어요.",
     "toCurrent": "현행 {name} 보기",
-    "toOther": "{name} 보기"
+    "toOther": "{name} 보기",
+    "upcoming": "{label} (예정)",
+    "upcomingNotice": "시행 예정 판입니다.",
+    "upcomingDetail": "{date}부터 시행하는 개정본이에요. 그 전까지는 {current}부터 시행하고 있는 현행 {name}이 적용돼요.",
+    "announcement": "{name} 개정 안내",
+    "toUpcoming": "개정본 보기"
   },
   "apps": {
     "yeoun": {
@@ -27,7 +32,12 @@
         "privacy": {
           "name": "개인정보처리방침",
           "path": "/yeoun/privacy/",
-          "versions": [ "2026-11-20", "2026-11-10" ]
+          "versions": [ "2026-11-20", "2026-11-10" ],
+          "upcoming": {
+            "date": "2026-12-25",
+            "announced": "2026-12-18",
+            "notice": "2026-12-25.notice.md"
+          }
         }
       }
     },

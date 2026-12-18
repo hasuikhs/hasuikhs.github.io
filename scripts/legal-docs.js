@@ -5,6 +5,11 @@
 // file in the app's folder (`<app>/<document>/<date>.md`), unchanged. An app may also name an account deletion
 // guide (`<app>/account-deletion.md`): the site's own page, not a dated document, written to account-deletion.json
 // and served the same way.
+// A document may also list one announced version (`upcoming`: its effective date, the date it was announced and
+// the notice file, both in the document's folder): it is served at its dated path as the version to come, and the
+// version in force heads its page with the notice. The build always draws that announcement state; the page itself
+// takes the announced version for the one in force from its effective date in Korea (src/lib/legal.ts), and
+// `yarn legal` refuses to run from that date until it is moved to the front of `versions` (content/legal/README.md).
 const fs = require('fs');
 const path = require('path');
 
@@ -35,13 +40,33 @@ const fill = (template, values) =>
     return values[key];
   });
 
-// The version in force lives at the document's own path; an earlier one under its date.
+// The version in force lives at the document's own path; an earlier one, or the announced one, under its date.
 const versionPath = (doc, date) => (date === doc.versions[0] ? doc.path : `${doc.path}${date}/`);
 
-// '2026년 11월 20일 시행 (현행)' / '2026년 11월 10일 시행': the version links.
+const isUpcoming = (doc, date) => Boolean(doc.upcoming) && doc.upcoming.date === date;
+
+// '2026년 12월 25일 시행 (예정)' / '2026년 11월 20일 시행 (현행)' / '2026년 11월 10일 시행': the version links.
 const versionLabel = (labels, doc, date) => {
   const label = fill(labels.effective, { date: formatDate(date) });
+  if (isUpcoming(doc, date)) {
+    return fill(labels.upcoming, { label });
+  }
   return date === doc.versions[0] ? fill(labels.current, { label }) : label;
+};
+
+// Every version a document links to, newest first: the announced one (if any), the one in force, earlier ones.
+/**
+ * @param {{ versions: string[], upcoming?: { date: string } }} doc
+ * @returns {string[]}
+ */
+const listedVersions = (doc) => (doc.upcoming ? [ doc.upcoming.date, ...doc.versions ] : doc.versions);
+
+// Today's date in Korea, 'YYYY-MM-DD' (kstIsoToday in src/lib/kstDate.ts).
+const kstIsoToday = (now = new Date()) => {
+  const parts = new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Seoul', year: 'numeric', month: '2-digit', day: '2-digit' })
+    .formatToParts(now);
+  const part = (type) => parts.find((p) => p.type === type).value;
+  return `${part('year')}-${part('month')}-${part('day')}`;
 };
 
 const isRealDate = (iso) => {
@@ -52,6 +77,48 @@ const isRealDate = (iso) => {
   const date = new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3])));
   return date.toISOString().slice(0, 10) === iso;
 };
+
+// The announced version comes after the one in force, and was announced before it takes effect.
+function checkUpcoming(key, doc) {
+  const { upcoming } = doc;
+  if (!upcoming) {
+    return;
+  }
+  [ upcoming.date, upcoming.announced ].forEach((date) => {
+    if (!isRealDate(date)) {
+      throw new Error(`legal: ${key} upcoming date "${date}" is not a YYYY-MM-DD date`);
+    }
+  });
+  if (!(upcoming.date > doc.versions[0])) {
+    throw new Error(`legal: ${key} upcoming ${upcoming.date} comes after the version in force (${doc.versions[0]})`);
+  }
+  if (!(upcoming.announced < upcoming.date)) {
+    throw new Error(`legal: ${key} upcoming ${upcoming.date} is announced before it takes effect (${upcoming.announced})`);
+  }
+  if (typeof upcoming.notice !== 'string' || !/^[\w.-]+\.md$/.test(upcoming.notice) || upcoming.notice === `${upcoming.date}.md`) {
+    throw new Error(`legal: ${key} upcoming names its notice, a .md file of its own in the document's folder`);
+  }
+}
+
+// From an announced version's effective date it is the one in force: the page already shows it so (src/lib/legal.ts),
+// and the build stops until legal.json says so too, so the served HTML catches up (content/legal/README.md).
+/**
+ * @param {{ apps: Record<string, { documents: Record<string, { versions: string[], upcoming?: { date: string } }> }> }} [legal]
+ * @param {string} [today]
+ */
+function checkNotYetInForce(legal = LEGAL, today = kstIsoToday()) {
+  Object.entries(legal.apps).forEach(([ appKey, app ]) => {
+    Object.entries(app.documents).forEach(([ key, doc ]) => {
+      if (doc.upcoming && doc.upcoming.date <= today) {
+        throw new Error(
+          `legal: ${appKey}/${key} ${doc.upcoming.date} is in force since that day (today is ${today} in Korea): ` +
+            `put "${doc.upcoming.date}" at the front of its versions, drop "upcoming" and its notice ` +
+            '(src/content/legal/README.md, 시행일 당일)',
+        );
+      }
+    });
+  });
+}
 
 function checkVersions(key, versions) {
   if (!Array.isArray(versions) || versions.length === 0) {
@@ -84,22 +151,47 @@ function titled(source) {
 }
 
 // One version: its # title as text, the rest as one HTML string per block. The file's own date line has to
-// name the date it is filed under, so a copy saved under the wrong name fails here.
-function renderDocument(source, date) {
+// name the date it is filed under, so a copy saved under the wrong name fails here; an announced version's line
+// also names the date it was announced.
+/**
+ * @param {string} source
+ * @param {string} date
+ * @param {string} [announced]
+ */
+function renderDocument(source, date, announced) {
   const { title, rest } = titled(source);
   const expected = `시행일: ${formatDate(date)}`;
   const dateLine = rest[0];
   if (!dateLine || dateLine.type !== 'paragraph' || !(dateLine.text === expected || dateLine.text.startsWith(`${expected} `))) {
     throw new Error(`legal: the line after the title reads "${expected}..."`);
   }
+  if (announced && !dateLine.text.includes(`(공고일: ${formatDate(announced)})`)) {
+    throw new Error(`legal: the date line names the announcement, "(공고일: ${formatDate(announced)})"`);
+  }
   return { title: joinDots(title.text), blocks: renderBlocks(rest, { text: joinDots }) };
+}
+
+// The notice of an announced version, shown above the version in force: no title of its own (the page names it),
+// and it gives the effective date and the date it was announced, so a notice left over from another revision fails.
+function renderNotice(source, upcoming) {
+  const blocks = parse(source);
+  if (blocks.length === 0 || blocks.some((block) => block.type === 'heading')) {
+    throw new Error('legal: a notice is paragraphs and lists, with no heading');
+  }
+  [ upcoming.date, upcoming.announced ].forEach((date) => {
+    if (!source.includes(formatDate(date))) {
+      throw new Error(`legal: the notice names ${formatDate(date)}`);
+    }
+  });
+  return renderBlocks(blocks, { text: joinDots });
 }
 
 // { yeoun: { terms: { '2026-11-20': { title, blocks }, ... }, privacy: { ... } }, nanal: { ... } } from the .md
 // files legal.json lists, each app's under its own folder.
 /**
  * @param {string} [dir]
- * @param {{ apps: Record<string, { documents: Record<string, { versions: string[] }> }> }} [legal]
+ * @param {{ apps: Record<string, { documents: Record<string, { versions: string[], upcoming?: { date: string, announced: string, notice: string } }> }> }} [legal]
+ * @returns {Record<string, Record<string, Record<string, { title: string, blocks: string[], notice?: string[] }>>>}
  */
 function buildDocuments(dir = CONTENT_DIR, legal = LEGAL) {
   const documents = {};
@@ -108,19 +200,28 @@ function buildDocuments(dir = CONTENT_DIR, legal = LEGAL) {
     Object.entries(app.documents).forEach(([ key, doc ]) => {
       const folder = `${appKey}/${key}`;
       checkVersions(folder, doc.versions);
+      checkUpcoming(folder, doc);
+      const { upcoming } = doc;
       const files = fs.readdirSync(path.join(dir, appKey, key)).filter((file) => file.endsWith('.md')).sort();
-      const listed = doc.versions.map((date) => `${date}.md`).sort();
+      const listed = [ ...listedVersions(doc).map((date) => `${date}.md`), ...(upcoming ? [ upcoming.notice ] : []) ].sort();
       if (files.join() !== listed.join()) {
         throw new Error(`legal: ${folder}/ holds ${files.join(', ')} but legal.json lists ${listed.join(', ')}`);
       }
-      documents[appKey][key] = {};
-      doc.versions.forEach((date) => {
-        const file = path.join(dir, appKey, key, `${date}.md`);
+      const read = (file, render) => {
         try {
-          documents[appKey][key][date] = renderDocument(fs.readFileSync(file, 'utf8'), date);
+          return render(fs.readFileSync(path.join(dir, appKey, key, file), 'utf8'));
         } catch (error) {
-          throw new Error(`${folder}/${date}.md: ${error.message}`);
+          throw new Error(`${folder}/${file}: ${error.message}`);
         }
+      };
+      documents[appKey][key] = {};
+      listedVersions(doc).forEach((date) => {
+        documents[appKey][key][date] = isUpcoming(doc, date)
+          ? {
+            ...read(`${date}.md`, (source) => renderDocument(source, date, upcoming.announced)),
+            notice: read(upcoming.notice, (source) => renderNotice(source, upcoming)),
+          }
+          : read(`${date}.md`, (source) => renderDocument(source, date));
       });
     });
   });
@@ -173,11 +274,28 @@ function writeDocuments(output = OUTPUT, guideOutput = ACCOUNT_DELETION_OUTPUT) 
 const readDocuments = () => JSON.parse(fs.readFileSync(OUTPUT, 'utf8'));
 const readAccountDeletion = () => JSON.parse(fs.readFileSync(ACCOUNT_DELETION_OUTPUT, 'utf8'));
 
-// Every route a document is served at: app by app, document by document, newest version first.
+// Every route a document is served at: app by app, document by document, newest version first (an announced one
+// before the one in force).
 const legalRoutes = (legal = LEGAL) =>
   Object.entries(legal.apps).flatMap(([ app, { documents } ]) =>
     Object.entries(documents).flatMap(([ key, doc ]) =>
-      doc.versions.map((date, i) => ({ app, key, date, current: i === 0, path: versionPath(doc, date) }))));
+      listedVersions(doc).map((date) => ({
+        app,
+        key,
+        date,
+        current: date === doc.versions[0],
+        upcoming: isUpcoming(doc, date),
+        path: versionPath(doc, date),
+      }))));
+
+// Where the version in force goes once an announced version takes effect: its dated path. The page draws it there
+// from that date (src/lib/legal.ts); until then it sends the path to the plain one. Served as the plain shell (no
+// document in it: the build draws the announcement state, where this path holds nothing), so it answers 200 instead
+// of the 404 page before anyone redeploys.
+const handOverRoutes = (legal = LEGAL) =>
+  Object.entries(legal.apps).flatMap(([ app, { documents } ]) =>
+    Object.entries(documents).flatMap(([ key, doc ]) =>
+      (doc.upcoming ? [ { app, key, date: doc.versions[0], path: `${doc.path}${doc.versions[0]}/` } ] : [])));
 
 // The header's back arrow (components/SiteHeader).
 const ARROW =
@@ -212,6 +330,19 @@ function accountDeletionMarkup(app, guide, labels) {
   ].join('');
 }
 
+// The announcement above the version in force (src/pages/Legal.tsx LegalAnnouncement): the notice as written and
+// a link to the announced version. Not in the status region: switching versions does not read it out again.
+function announcementMarkup(doc, notice, labels) {
+  return [
+    `<aside class="legal-announce" aria-label="${escapeAttr(fill(labels.announcement, { name: doc.name }))}">`,
+    `<div class="legal-announce__body">${notice.join('')}</div>`,
+    '<p class="legal-announce__more">',
+    link(versionPath(doc, doc.upcoming.date), fill(labels.toUpcoming, { name: doc.name })),
+    '</p>',
+    '</aside>',
+  ].join('');
+}
+
 // What a route's served HTML holds in #root before the script runs: the page's header, notice and document,
 // with the same markup as src/pages/Legal.tsx (React replaces it on start, and nothing under the header moves:
 // src/pages/Legal.test.tsx compares the two); for an account deletion guide, its page (accountDeletionMarkup).
@@ -230,14 +361,27 @@ function staticMarkup(sitePath, documents = readDocuments(), legal = LEGAL, guid
   const app = legal.apps[route.app];
   const doc = app.documents[route.key];
   const content = documents[route.app][route.key][route.date];
-  const notice = route.current ? '' : [
+  const currentDate = formatDate(doc.versions[0]);
+  const noticeLine = (strong, detail) => [
     '<p class="legal-notice">',
-    `<strong>${escapeText(labels.previous)}</strong> `,
-    `<span>${escapeText(fill(labels.previousDetail, { name: doc.name, date: formatDate(doc.versions[0]) }))}</span> `,
+    `<strong>${escapeText(strong)}</strong> `,
+    `<span>${escapeText(detail)}</span> `,
     link(doc.path, fill(labels.toCurrent, { name: doc.name })),
     '</p>',
   ].join('');
-  const versions = doc.versions.map((date) => {
+  let notice = '';
+  if (route.upcoming) {
+    notice = noticeLine(
+      labels.upcomingNotice,
+      fill(labels.upcomingDetail, { date: formatDate(route.date), current: currentDate, name: doc.name }),
+    );
+  } else if (!route.current) {
+    notice = noticeLine(labels.previous, fill(labels.previousDetail, { name: doc.name, date: currentDate }));
+  }
+  const announcement = route.current && doc.upcoming
+    ? announcementMarkup(doc, documents[route.app][route.key][doc.upcoming.date].notice, labels)
+    : '';
+  const versions = listedVersions(doc).map((date) => {
     const href = versionPath(doc, date);
     return link(href, versionLabel(labels, doc, date), href === route.path ? ' aria-current="page"' : '');
   }).join('');
@@ -249,6 +393,7 @@ function staticMarkup(sitePath, documents = readDocuments(), legal = LEGAL, guid
     '<div class="app">',
     headerMarkup(app),
     '<main id="main" class="container legal">',
+    announcement,
     `<div class="legal__notice" role="status">${notice}</div>`,
     '<article class="legal-doc">',
     `<h1 class="legal-doc__title">${escapeText(content.title)}</h1>`,
@@ -267,6 +412,7 @@ function staticMarkup(sitePath, documents = readDocuments(), legal = LEGAL, guid
 }
 
 if (require.main === module) {
+  checkNotYetInForce();
   writeDocuments();
 }
 
@@ -276,12 +422,17 @@ module.exports = {
   OUTPUT,
   buildAccountDeletion,
   buildDocuments,
+  checkNotYetInForce,
   fill,
   formatDate,
+  handOverRoutes,
   joinDots,
+  kstIsoToday,
   legalRoutes,
+  listedVersions,
   renderDocument,
   renderGuide,
+  renderNotice,
   serialize,
   staticMarkup,
   versionLabel,

@@ -36,3 +36,9 @@ export function kstStubDate(dayOffset: number, now: Date = new Date()): string {
   const { month, day } = addDays(kstToday(now), dayOffset);
   return `${pad2(month)}.${pad2(day)}`;
 }
+
+// Today's date in Korea as 'YYYY-MM-DD' (the legal documents' effective dates, src/lib/legal.ts).
+export function kstIsoToday(now: Date = new Date()): string {
+  const { year, month, day } = kstToday(now);
+  return `${year}-${pad2(month)}-${pad2(day)}`;
+}
