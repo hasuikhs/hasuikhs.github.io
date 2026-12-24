@@ -52,25 +52,11 @@
     "twitterCard": "summary",
     "noindex": true
   },
-  "yeounPrivacy-2026-12-25": {
-    "path": "/yeoun/privacy/2026-12-25/",
-    "file": "yeoun/privacy/2026-12-25/index.html",
-    "title": "여운 개인정보처리방침 (2026년 12월 25일 시행 예정)",
-    "description": "2026년 12월 25일부터 시행하는 여운 개인정보처리방침 개정본이에요. 2026년 12월 18일에 공고했어요.",
-    "image": {
-      "path": "/logo512.png",
-      "width": 512,
-      "height": 512,
-      "alt": "여운 앱 아이콘"
-    },
-    "twitterCard": "summary",
-    "noindex": true
-  },
   "yeounPrivacy": {
     "path": "/yeoun/privacy/",
     "file": "yeoun/privacy/index.html",
     "title": "여운 개인정보처리방침",
-    "description": "2026년 11월 20일부터 시행하는 여운 개인정보처리방침이에요. 어떤 정보를 왜 처리하고 언제 지우는지 담았어요.",
+    "description": "2026년 12월 25일부터 시행하는 여운 개인정보처리방침이에요. 어떤 정보를 왜 처리하고 언제 지우는지 담았어요.",
     "image": {
       "path": "/logo512.png",
       "width": 512,

@@ -32,7 +32,7 @@ const plainParts = (line: string) => {
   return [ line.replace(/^#{1,6} /, '').replace(/^ *(?:-|\d+\.) /, '').replace(/\*\*/g, '') ];
 };
 
-test('covers Yeoun\'s two documents in two versions each and 나날\'s privacy policy', () => {
+test('covers Yeoun\'s terms in two versions, its privacy policy in three, and 나날\'s privacy policy', () => {
   expect(FILES).toEqual([
     'yeoun/terms/2026-11-20.md',
     'yeoun/terms/2026-11-10.md',
@@ -102,9 +102,25 @@ describe.each(FILES)('%s', (file) => {
   });
 });
 
-// The notice of the announced privacy policy (yeoun/privacy/2026-12-25.notice.md): paragraphs and one numbered list.
-describe('the announcement notice', () => {
-  const source = read('yeoun/privacy/2026-12-25.notice.md');
+// The notice of an announced version (`<app>/<document>/<date>.notice.md`, there only while a revision is announced):
+// paragraphs and one numbered list. No document announces a revision now (Yeoun's 2026-12-25 notice went when that
+// version took effect), so this is fake text in the shape the app repo's notices have.
+describe('an announcement notice', () => {
+  const source = [
+    '**[개인정보처리방침 개정 안내]** 이 개인정보처리방침은 2026년 2월 1일부터 개정본으로 바뀝니다(2026년 1월 20일 공고).',
+    '',
+    '주요 변경 내용',
+    '',
+    '1. 첫째로 바뀐 점을 적었습니다. 설정에서 켠 경우에만 요청하며, 서버로 전송되지 않습니다.',
+    '2. 둘째로 바뀐 점과 회원 탈퇴·기록 삭제 때 하는 일을 적었습니다.',
+    '3. 권한을 끄는 방법을 이용자의 권리 항목에 더했습니다.',
+    '4. 권한 없이 쓸 때(상세의 \'앱에 추가\' 등) 넘기는 내용을 적었습니다.',
+    '',
+    '수집하는 개인정보 항목과 서버로 보내는 정보는 늘지 않습니다.',
+    '',
+    '시행일 이후에도 서비스를 계속 이용하면 개정 방침에 동의한 것으로 봅니다. 동의하지 않는 경우 이용을 중단하고 앱의 설정 → 회원 탈퇴에서 탈퇴할 수 있습니다.',
+    '',
+  ].join('\n');
   const root = dom(markdownHtml(source));
   const text = root.textContent ?? '';
 
@@ -113,6 +129,7 @@ describe('the announcement notice', () => {
     expect(Array.from(root.querySelectorAll('strong')).map((el) => el.textContent)).toEqual([ '[개인정보처리방침 개정 안내]' ]);
     expect(root.querySelectorAll('ol > li')).toHaveLength(4);
     expect(root.querySelectorAll('ul')).toHaveLength(0);
+    expect(root.querySelectorAll('p')).toHaveLength(4);
     expect(text).not.toContain('**');
   });
 

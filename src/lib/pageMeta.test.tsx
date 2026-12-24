@@ -96,6 +96,7 @@ describe('page meta', () => {
     [ '/yeoun/terms/', PAGES.yeounTerms.title ],
     [ '/yeoun/terms/2026-11-10/', PAGES['yeounTerms-2026-11-10'].title ],
     [ '/yeoun/privacy/', PAGES.yeounPrivacy.title ],
+    [ '/yeoun/privacy/2026-11-20/', PAGES['yeounPrivacy-2026-11-20'].title ],
     [ '/yeoun/privacy/2026-11-10/', PAGES['yeounPrivacy-2026-11-10'].title ],
     [ '/yeoun/account-deletion/', PAGES.yeounAccountDeletion.title ],
     [ '/nanal/privacy/', PAGES.nanalPrivacy.title ],
@@ -404,20 +405,28 @@ describe('tab icons', () => {
 describe('legal documents', () => {
   type Route = { app: LegalAppKey; key: LegalDocKey; date: string; current: boolean; upcoming: boolean; path: string };
   const ROUTES = legalRoutes() as Route[];
-  // The dated path the version in force moves to once an announced version takes effect (served as the plain shell).
+  // The dated path the version in force moves to once an announced version takes effect (served as the plain shell):
+  // none now, with nothing announced.
   const HAND_OVER = handOverRoutes() as Omit<Route, 'current' | 'upcoming'>[];
   const pageAt = (sitePath: string) => Object.values(PAGES).find((page) => page.path === sitePath);
   const NAMES: Record<LegalDocKey, string> = { terms: '이용약관', privacy: '개인정보처리방침' };
 
-  test('the routes: each document in force at its plain path, the earlier version and an announced one under its date', () => {
+  test('the routes: each document in force at its plain path, the earlier versions under their dates, and none announced', () => {
     expect(ROUTES.map((route) => route.path)).toEqual([
       '/yeoun/terms/',
       '/yeoun/terms/2026-11-10/',
-      '/yeoun/privacy/2026-12-25/',
       '/yeoun/privacy/',
+      '/yeoun/privacy/2026-11-20/',
       '/yeoun/privacy/2026-11-10/',
       '/nanal/privacy/',
     ]);
+    expect(ROUTES.filter((route) => route.upcoming)).toEqual([]);
+    expect(HAND_OVER).toEqual([]);
+    // The Yeoun privacy policy in force is the 2026-12-25 revision: its dated page went with the announcement.
+    expect(ROUTES.find((route) => route.path === '/yeoun/privacy/')).toMatchObject({ date: '2026-12-25', current: true });
+    expect(PAGES).not.toHaveProperty('yeounPrivacy-2026-12-25');
+    expect(pageAt('/yeoun/privacy/2026-12-25/')).toBeUndefined();
+    expect(PAGES.yeounPrivacy.description).toBe('2026년 12월 25일부터 시행하는 여운 개인정보처리방침이에요. 어떤 정보를 왜 처리하고 언제 지우는지 담았어요.');
   });
 
   test('every version has a served page; the one in force is indexed, an earlier one is noindex', () => {
@@ -434,21 +443,64 @@ describe('legal documents', () => {
       .forEach((page) => expect([ ...ROUTES, ...HAND_OVER ].map((route) => route.path)).toContain(page.path));
   });
 
-  test('the dated path the version in force moves to is served now, noindex, as the plain shell', () => {
-    expect(HAND_OVER.map((route) => route.path)).toEqual([ '/yeoun/privacy/2026-11-20/' ]);
-    HAND_OVER.forEach((route) => {
-      const page = pageAt(route.path) as Page;
-      expect(page).toMatchObject({
-        file: 'yeoun/privacy/2026-11-20/index.html',
-        title: '여운 개인정보처리방침 (2026년 11월 20일 시행)',
-        description: '2026년 11월 20일부터 시행한 여운 개인정보처리방침의 이전 판이에요.',
-        noindex: true,
-      });
-      expect(staticMarkup(route.path)).toBe('');
-      const html = pageHtml(SHELL, page, undefined, staticMarkup(route.path));
-      expect(html).toContain('<div id="root"></div>');
-      expect(metaValues(html, 'robots')).toEqual([ 'noindex' ]);
+  // /yeoun/privacy/2026-11-20/ was that path while the 2026-12-25 revision was announced (the plain shell, with the
+  // page entry of an earlier version); now the revision is in force and the path is that earlier version's page.
+  test('the dated path the 2026-11-20 privacy policy moved to is served with the document, noindex, as an earlier version', () => {
+    const route = ROUTES.find((candidate) => candidate.path === '/yeoun/privacy/2026-11-20/') as Route;
+    expect(route).toEqual({ app: 'yeoun', key: 'privacy', date: '2026-11-20', current: false, upcoming: false, path: '/yeoun/privacy/2026-11-20/' });
+    const page = pageAt(route.path) as Page;
+    expect(page).toMatchObject({
+      file: 'yeoun/privacy/2026-11-20/index.html',
+      title: '여운 개인정보처리방침 (2026년 11월 20일 시행)',
+      description: '2026년 11월 20일부터 시행한 여운 개인정보처리방침의 이전 판이에요.',
+      noindex: true,
     });
+    const html = pageHtml(SHELL, page, undefined, staticMarkup(route.path));
+    expect(html).toContain('<div id="root"><!--prerendered--><div class="app">');
+    expect(html).toContain('이전 판입니다.');
+    expect(html).toContain('<p>시행일: 2026년 11월 20일 (공고일: 2026년 11월 13일)</p>');
+    expect(metaValues(html, 'robots')).toEqual([ 'noindex' ]);
+  });
+
+  // No document announces a revision now, so the path a version in force hands over is checked on fake data: a
+  // list with a revision announced (scripts/legal-docs.js takes the list), and the page entry such a path gets
+  // (README, 개정을 공고하는 법).
+  test('the dated path a version in force moves to is served, noindex, as the plain shell (fake data)', () => {
+    const announcing = {
+      labels: {},
+      apps: {
+        x: {
+          name: '엑스',
+          path: '/x/',
+          backLabel: '엑스 소개',
+          documents: {
+            a: {
+              name: '개인정보처리방침',
+              path: '/x/a/',
+              versions: [ '2026-01-02' ],
+              upcoming: { date: '2026-02-01', announced: '2026-01-20', notice: '2026-02-01.notice.md' },
+            },
+          },
+        },
+      },
+    } as unknown as Parameters<typeof handOverRoutes>[0];
+    const handOver = handOverRoutes(announcing);
+    expect(handOver).toEqual([ { app: 'x', key: 'a', date: '2026-01-02', path: '/x/a/2026-01-02/' } ]);
+    const [ route ] = handOver;
+    // No document in the build at that path (the page draws it from the effective date): the shell's empty root.
+    expect(staticMarkup(route.path, {}, announcing)).toBe('');
+    const page: Page = {
+      path: route.path,
+      file: 'x/a/2026-01-02/index.html',
+      title: '엑스 개인정보처리방침 (2026년 1월 2일 시행)',
+      description: '2026년 1월 2일부터 시행한 엑스 개인정보처리방침의 이전 판이에요.',
+      noindex: true,
+    };
+    const html = pageHtml(SHELL, page, undefined, staticMarkup(route.path, {}, announcing));
+    expect(titlesOf(html)).toEqual([ page.title ]);
+    expect(html).toContain('<div id="root"></div>');
+    expect(html).toContain('<noscript>');
+    expect(metaValues(html, 'robots')).toEqual([ 'noindex' ]);
   });
 
   test('titles name the document, an earlier version with its date; the one in force gives its date in the description', () => {
@@ -505,11 +557,14 @@ describe('legal documents', () => {
         expect(html).toContain(legalContent(route.app, route.key, route.date)?.blocks.join(''));
         expect(titlesOf(html)).toEqual([ pageAt(route.path)?.title ]);
       });
-      [ 'index.html', 'yeoun/index.html', 'nanal/index.html', '404.html', 'yeoun/privacy/2026-11-20/index.html' ].forEach((file) => {
+      // The pages that are no document. (While the 2026-12-25 privacy policy was announced, the path its
+      // predecessor was to move to, yeoun/privacy/2026-11-20/, was one of them; it holds that version now, above.)
+      [ 'index.html', 'yeoun/index.html', 'nanal/index.html', '404.html' ].forEach((file) => {
         const html = readFileSync(path.join(dir, file), 'utf8');
         expect(html).toContain('<div id="root"></div>');
         expect(html).toContain('<noscript>');
       });
+      expect(existsSync(path.join(dir, 'yeoun', 'privacy', '2026-12-25', 'index.html'))).toBe(false);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
